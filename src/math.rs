@@ -1,6 +1,7 @@
 //! Low-level math operations
 
 pub mod atan2;
+pub mod elliptic;
 pub mod gradient;
 pub mod ln;
 pub mod quad;
