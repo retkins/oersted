@@ -26,6 +26,7 @@ pub const INV_4PI: f64 = 1.0 / (4.0 * PI);
 pub mod analytical;
 // pub mod archive;
 pub mod biotsavart;
+pub mod coil;
 pub mod errors;
 pub mod io;
 pub mod magnetization;
