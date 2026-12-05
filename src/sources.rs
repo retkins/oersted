@@ -12,6 +12,8 @@ pub mod tet4_edge;
 pub use tet4_edge::{h_current_tet4_edge, h_mag_tet4_edge};
 pub mod hex8;
 pub use hex8::bfield_hexahedron;
+pub mod sheet;
+pub use sheet::{a_current_sheet, h_current_sheet};
 
 /// Monopole approximation of the effect of a group of source points
 /// Approximates the group of sources as a single 'super source'
