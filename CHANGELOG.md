@@ -138,3 +138,8 @@ method (3x faster than simple batch traversal)
 ### [#34](https://github.com/retkins/oersted/pull/34)
 * Added a time-domain eddy current solver using a dense inductance matrix and direct solver
 * Added an example of the eddy current solver on a thin-walled torus
+
+### [#37](https://github.com/retkins/oersted/pull/37)
+* Added `Coil` and `CoilSet` to the Rust library, for calculating fields from 
+axisymmetric coils with rectangular cross sections, and vertical/radial forces
+acting on `Coil` objects within a `CoilSet
