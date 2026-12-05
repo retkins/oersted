@@ -3,6 +3,8 @@
 use core::panic;
 use std::f64::consts::PI;
 
+use crate::check_lengths;
+
 // Compute the Legendre polynomial of a specified order at `x`, and its derivative,
 // without using recursion
 //
@@ -88,6 +90,38 @@ pub fn gl_integrate(f: fn(x: f64) -> f64, a: f64, b: f64, order: usize) -> f64 {
     0.5 * (b - a) * s
 }
 
+/// Create a 'square' quadrature grid given r/z limits
+/// Writes (r, z, w) to `out` for each of the points in the target grid
+pub fn quad_grid(
+    rlims: (f64, f64),
+    zlims: (f64, f64),
+    gl_nodes: &[f64],
+    gl_weights: &[f64],
+    out: (&mut [f64], &mut [f64], &mut [f64]),
+) {
+    let (r, z, w) = out;
+    let n = check_lengths!(gl_nodes, gl_weights);
+    let n_pts = check_lengths!(r, z, w);
+    assert!(n * n == n_pts);
+
+    let (rmin, rmax) = rlims;
+    let (zmin, zmax) = zlims;
+    let rc: f64 = 0.5 * (rmin + rmax);
+    let zc: f64 = 0.5 * (zmin + zmax);
+    let half_width: f64 = 0.5 * (rmax - rmin);
+    let half_height: f64 = 0.5 * (zmax - zmin);
+
+    // Outer over z, inner over r
+    for i in 0..n {
+        for j in 0..n {
+            let k = i * n + j;
+            r[k] = rc + gl_nodes[j] * half_width;
+            z[k] = zc + gl_nodes[i] * half_height;
+            w[k] = half_width * half_height * gl_weights[i] * gl_weights[j];
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,5 +141,20 @@ mod tests {
         let gl_result = gl_integrate(exp, a, b, order);
 
         assert!(((expected - gl_result) / expected).abs() < 1e-8);
+    }
+
+    #[test]
+    fn test_grid_area() {
+        let rlims = (1.0, 3.0);
+        let zlims = (-2.0, 3.5);
+        let area_expected: f64 = (rlims.1 - rlims.0) * (zlims.1 - zlims.0);
+
+        let (nodes, weights) = gl_quadrature(10, 1e-12);
+        let n = nodes.len();
+        let (mut r, mut z, mut w) = (vec![0.0; n * n], vec![0.0; n * n], vec![0.0; n * n]);
+        quad_grid(rlims, zlims, &nodes, &weights, (&mut r, &mut z, &mut w));
+
+        let w_sum: f64 = w.iter().sum();
+        assert!((w_sum - area_expected).abs() < 1e-12);
     }
 }
