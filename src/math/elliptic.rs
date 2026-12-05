@@ -116,9 +116,12 @@ pub fn cel_dual(kc: f64, gamma: f64, agm_iters: usize) -> (f64, f64) {
 
     // Lane b:
     // p = gamma^2, c = 1, s = gamma
-    let mut pp_b = gamma.abs();
-    let mut cc_b = 1.0;
-    let mut ss_b = gamma.signum();
+    // For cel(kc, p, c, s), if p == 0:
+    let (mut pp_b, mut cc_b, mut ss_b) = if gamma == 0.0 {
+        (k, 1.0, k)
+    } else {
+        (gamma.abs(), 1.0, gamma.signum())
+    };
 
     // Pre-loop step, per-lane
     let mut f_a: f64; // = 1.0;         // f_a = cc_a; cc_a = 1.0;
