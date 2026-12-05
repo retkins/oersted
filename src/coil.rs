@@ -70,6 +70,252 @@ impl CoilSet {
     ) {
         check_lengths!(&self.coils, currents);
         // for coil in self.coils
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+    use crate::{
+        MU0,
+        sources::sheet::{a_current_sheet, h_current_sheet},
+    };
+    use cfsem::physics::circular_filament::{
+        flux_density_circular_filament, vector_potential_circular_filament,
+    };
+
+    fn rel_diff(a: f64, b: f64) -> f64 {
+        if b.abs() > 0.0 {
+            ((a - b) / b).abs()
+        } else {
+            a.abs()
+        }
+    }
+
+    // Create output target grid
+    fn target_grid(
+        rlims: (f64, f64),
+        zlims: (f64, f64),
+        nr: usize,
+        nz: usize,
+    ) -> (Vec<f64>, Vec<f64>) {
+        let (rmin, rmax) = rlims;
+        let (zmin, zmax) = zlims;
+        let (mut rvals, mut zvals) = (vec![0.0; nr], vec![0.0; nz]);
+        let (rstep, zstep) = (
+            (rmax - rmin) / (nr as f64 - 1.0),
+            (zmax - zmin) / (nz as f64 - 1.0),
+        );
+        let (mut ri, mut zi) = (rmin, zmin);
+        for i in 0..nr {
+            rvals[i] = ri;
+            ri += rstep;
+        }
+        for i in 0..nz {
+            zvals[i] = zi;
+            zi += zstep;
+        }
+
+        let n_targets = nr * nz;
+
+        let mut r = vec![0.0; n_targets];
+        let mut z = vec![0.0; n_targets];
+        for i in 0..nz {
+            for j in 0..nr {
+                r[i * nr + j] = rvals[j];
+                z[i * nr + j] = zvals[i];
+            }
+        }
+        (r, z)
+    }
+
+    // Integrate over a sheet using axisymmetric filaments
+    // Returns (rfil, zfil, ifil, wire_radius)
+    fn gl_filaments(
+        radius: f64,
+        z_center: f64,
+        height: f64,
+        current: f64,
+        nfil: usize,
+    ) -> (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) {
+        let (gl_nodes, gl_weights) = gl_quadrature(nfil, 1e-8);
+        let rfil = vec![radius; nfil];
+        let mut zfil = vec![0.0; nfil];
+        let mut ifil = vec![0.0; nfil];
+        let wire_radius = vec![0.25 * height / nfil as f64; nfil];
+
+        for i in 0..nfil {
+            zfil[i] = z_center + 0.5 * height * gl_nodes[i];
+
+            // Integration is over [-1, 1] (distance = 2), so we take half of the weights
+            ifil[i] = 0.5 * current * gl_weights[i]
+        }
+
+        (rfil, zfil, ifil, wire_radius)
+    }
+
+    // Integrate over a sheet using axisymmetric filaments
+    // Returns (rfil, zfil, ifil, wire_radius)
+    fn gl_filaments_2d(
+        r_center: f64,
+        z_center: f64,
+        width: f64,
+        height: f64,
+        current: f64,
+        n_r: usize,
+        n_z: usize,
+    ) -> (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) {
+        let (xr, wr) = gl_quadrature(n_r, 1e-12);
+        let (xz, wz) = gl_quadrature(n_z, 1e-12);
+        let n = n_r * n_z;
+        let (mut rfil, mut zfil, mut ifil) = (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+        let wire_radius = vec![0.25 * (width / n_r as f64).min(height / n_z as f64); n];
+        for i in 0..n_z {
+            for j in 0..n_r {
+                let k = i * n_r + j;
+                rfil[k] = r_center + 0.5 * width * xr[j];
+                zfil[k] = z_center + 0.5 * height * xz[i];
+                ifil[k] = current * (0.5 * wr[j]) * (0.5 * wz[i]);
+            }
+        }
+        (rfil, zfil, ifil, wire_radius)
+    }
+
+    // Test both b-field and a-field computations for current sheets and coilsets
+    #[test]
+    fn test_sheets() {
+        // Radius, height above xy-plane, total current in the sheet
+        let radius = 1.0;
+        let z_center = 0.5;
+        let height = 0.25;
+        let current = 1e6;
+        let nfil = 100;
+        let tol = 1e-5;
+
+        // Target grid params
+        let rlims = (1.1, 2.0);
+        let zlims = (0.0, 4.0);
+        let (nr, nz) = (100usize, 100usize);
+        let (r, z) = target_grid(rlims, zlims, nr, nz);
+        let n_targets = r.len();
+
+        let mut br_cfsem = vec![0.0; n_targets];
+        let mut bz_cfsem = vec![0.0; n_targets];
+        let mut a_cfsem = vec![0.0; n_targets];
+
+        // Create cfsem filaments
+        let (rfil, zfil, ifil, wire_radius) = gl_filaments(radius, z_center, height, current, nfil);
+        let _ = flux_density_circular_filament(
+            (&rfil, &zfil, &ifil),
+            &wire_radius,
+            (&r, &z),
+            (&mut br_cfsem, &mut bz_cfsem),
+        );
+        let _ = vector_potential_circular_filament(
+            (&rfil, &zfil, &ifil),
+            &wire_radius,
+            (&r, &z),
+            &mut a_cfsem,
+        );
+
+        for i in 0..n_targets {
+            let (hr_oersted, hz_oersted) =
+                h_current_sheet(radius, z_center, height, current, (r[i], z[i]));
+            let (br_oersted, bz_oersted) = (MU0 * hr_oersted, MU0 * hz_oersted);
+            let a_oersted = a_current_sheet(radius, z_center, height, current, (r[i], z[i]));
+            let br_rel_diff = rel_diff(br_oersted, br_cfsem[i]);
+            let bz_rel_diff = rel_diff(bz_oersted, bz_cfsem[i]);
+            let a_rel_diff = rel_diff(a_oersted, a_cfsem[i]);
+
+            // println!("Location: ({:.6e}, {:.6e})", r[i], z[i]);
+            // println!("B: {:.6e} vs {:.6e} ({:.6e})| {:.6e} vs {:.6e} ({:.6e})", br_cfsem[i], br_oersted, br_rel_diff, bz_cfsem[i], bz_oersted, bz_rel_diff);
+            // println!("A: {:.6e} vs {:.6e} ({:.6e})\n", a_cfsem[i], a_oersted, a_rel_diff);
+
+            assert!(br_rel_diff < tol);
+            assert!(bz_rel_diff < tol);
+            assert!(a_rel_diff < tol);
+        }
+    }
+
+    // Test a pair of coils in a coil set and confirm the field near the axis matches cfsem
+    #[test]
+    fn test_coils() {
+        let tol = 1e-4;
+        let r_centers = [1.5, 2.0];
+        let z_centers = [2.5, -5.0];
+        let widths = [0.1, 0.3];
+        let heights = [0.3, 0.1];
+        let currents = [1e6, 2e7];
+        let nfil = 10;
+        let gl_order = 8;
+        let coils = CoilSet::new(&r_centers, &z_centers, &widths, &heights, gl_order);
+
+        let (r, z) = target_grid((0.0, 1.0), (-10.0, 10.0), 100usize, 100usize);
+        let n_targets = r.len();
+        let mut br_cfsem: Vec<f64> = vec![0.0; n_targets];
+        let mut bz_cfsem: Vec<f64> = vec![0.0; n_targets];
+        let mut a_cfsem: Vec<f64> = vec![0.0; n_targets];
+        let mut hr_oersted = vec![0.0; n_targets];
+        let mut hz_oersted = vec![0.0; n_targets];
+        let mut a_oersted = vec![0.0; n_targets];
+
+        for (c, coil) in coils.coils.iter().enumerate() {
+            let (rfil, zfil, ifil, wire_radius) = gl_filaments_2d(
+                coil.r_center,
+                coil.z_center,
+                coil.width,
+                coil.height,
+                currents[c],
+                nfil,
+                nfil,
+            );
+            let mut br_cfsem_c = vec![0.0; n_targets];
+            let mut bz_cfsem_c = vec![0.0; n_targets];
+            let mut a_cfsem_c = vec![0.0; n_targets];
+
+            let _ = flux_density_circular_filament(
+                (&rfil, &zfil, &ifil),
+                &wire_radius,
+                (&r, &z),
+                (&mut br_cfsem_c, &mut bz_cfsem_c),
+            );
+
+            let _ = vector_potential_circular_filament(
+                (&rfil, &zfil, &ifil),
+                &wire_radius,
+                (&r, &z),
+                &mut a_cfsem_c,
+            );
+
+            for i in 0..br_cfsem_c.len() {
+                br_cfsem[i] += br_cfsem_c[i];
+                bz_cfsem[i] += bz_cfsem_c[i];
+                a_cfsem[i] += a_cfsem_c[i];
+            }
+        }
+
+        coils.h_field(&currents, (&r, &z), (&mut hr_oersted, &mut hz_oersted), 0);
+        coils.a_field(&currents, (&r, &z), &mut a_oersted, 0);
+
+        for i in 0..n_targets {
+            let (br_oersted, bz_oersted) = (MU0 * hr_oersted[i], MU0 * hz_oersted[i]);
+            let br_rel_diff = rel_diff(br_oersted, br_cfsem[i]);
+            let bz_rel_diff = rel_diff(bz_oersted, bz_cfsem[i]);
+            let a_rel_diff = rel_diff(a_oersted[i], a_cfsem[i]);
+
+            println!("Location: ({:.6e}, {:.6e})", r[i], z[i]);
+            println!(
+                "B: {:.6e} vs {:.6e} ({:.6e})| {:.6e} vs {:.6e} ({:.6e})",
+                br_cfsem[i], br_oersted, br_rel_diff, bz_cfsem[i], bz_oersted, bz_rel_diff
+            );
+            println!(
+                "A: {:.6e} vs {:.6e} ({:.6e})\n",
+                a_cfsem[i], a_oersted[i], a_rel_diff
+            );
+
+            assert!(br_rel_diff < tol);
+            assert!(bz_rel_diff < tol);
+            assert!(a_rel_diff < tol);
+        }
+    }
         // }
         ()
     }
