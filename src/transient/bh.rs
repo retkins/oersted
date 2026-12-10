@@ -254,7 +254,7 @@ impl LinearOperator for BhOperator<'_> {
         for c in 0..3 {
             for e in 0..self.n_elems_in_sector {
                 let i = c * self.n_elems_in_sector + e;
-                out[i] = out[i] * inv_dt + self.r[e] * x[i];
+                out[i] = out[i] * self.sector_mesh.volumes[e] * inv_dt + self.r[e] * x[i];
             }
         }
     }
