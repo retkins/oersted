@@ -1,13 +1,25 @@
 //! Internals used by multiple transient solvers
 #![allow(unused)]
 
-use faer::{Side, col::Ref, diag::Diag, matrix_free::LinOp, sparse::{SparseColMat, Triplet, linalg::solvers::Llt}};
+use faer::{
+    MatMut, Side,
+    col::Ref,
+    diag::Diag,
+    linalg::solvers::Solve,
+    matrix_free::LinOp,
+    sparse::{SparseColMat, Triplet, linalg::solvers::Llt},
+};
 
 use crate::{
-    krylov::{LinearOperator, Preconditioner}, math::min_and_max, mesh::Mesh, octree::OctreeSettings, types::Vec3,
+    check_lengths,
+    krylov::{LinearOperator, Preconditioner},
+    math::min_and_max,
+    mesh::Mesh,
+    octree::OctreeSettings,
+    types::Vec3,
 };
 use std::f64::consts::PI;
-use std::cell::RefCell;
+use std::{assert_eq, cell::RefCell};
 
 pub type Triplets = Vec<(usize, usize, f64)>;
 
@@ -43,7 +55,7 @@ pub fn assemble_r(mesh: &Mesh, rho_values: &[f64], rho_indices: &[usize]) -> Dia
     let mut j = 0usize;
     let mut rho = rho_values[j];
     for i in 0..mesh.n_elems() {
-        if i >= rho_indices[j+1] {
+        if i >= rho_indices[j + 1] {
             j = i;
         }
 
@@ -266,88 +278,114 @@ pub fn assemble_d(mesh: &Mesh, r: &Diag<f64>, dt: f64, m: &impl LinearOperator) 
 /// Assemble the nodal graph Laplacian, `L = G^T D^-1 G`
 /// `G` has already been gauge-pinned (including with cyclic constraints added), if
 /// applicable
-/// 
+///
 /// Returns: `L`, which is sparse and size `N_reduced x N_reduced`
-pub fn assemble_l(g_coo: &Triplets, d: &[f64], n_el: usize, n_reduced: usize, grounded: &[usize]) -> SparseColMat<usize, f64>{
+pub fn assemble_l(
+    g_coo: &Triplets,
+    d: &[f64],
+    n_el: usize,
+    n_reduced: usize,
+    grounded: &[usize],
+) -> SparseColMat<usize, f64> {
     // G is size `3*n_el x n_reduced`, sparse
     // L is square and size `n_reduced`, sparse
-    let g_size = 3*n_el + n_reduced;
+    let g_size = 3 * n_el + n_reduced;
 
-    // Reorganize `G` such that all row components are collected 
+    // Reorganize `G` such that all row components are collected
     // g_by_row[row_idx][i] = (col, val)
     // G has 4 non-zeros per row (block sparse, each element contains information about
     // its own nodes)
-    let mut g_by_row: Vec<Vec<(usize, f64)>> = vec![Vec::with_capacity(4); 3*n_el];
+    let mut g_by_row: Vec<Vec<(usize, f64)>> = vec![Vec::with_capacity(4); 3 * n_el];
     for &(row, col, val) in g_coo {
         g_by_row[row].push((col, val));
     }
 
-    // Form triplets of L to assemble as a CSC.  
-    let mut triplets: Vec<Triplet<usize, usize, f64>> = Vec::with_capacity(48*n_el);
-    for row in 0..3*n_el {
-        let d_inv = 1.0 / d[row]; 
+    // Form triplets of L to assemble as a CSC.
+    let mut triplets: Vec<Triplet<usize, usize, f64>> = Vec::with_capacity(48 * n_el);
+    for row in 0..3 * n_el {
+        let d_inv = 1.0 / d[row];
 
-        // Compute the entries of L as a sum of outer products 
+        // Compute the entries of L as a sum of outer products
         for &(p, vp) in &g_by_row[row] {
             for &(q, vq) in &g_by_row[row] {
-                triplets.push(Triplet {row: p, col: q, val: d_inv * vp * vq});
+                triplets.push(Triplet {
+                    row: p,
+                    col: q,
+                    val: d_inv * vp * vq,
+                });
             }
         }
     }
 
     // Where L has been gauge-pinned, the entries are zero and therefore this matrix is
     // now singular. Later it must be inverted, so artificial values need to be added to
-    // its diagonal to make it invertible. 
-    let mut diagonal_sum = 0.0; 
-    let mut diagonal_n = 0usize; 
+    // its diagonal to make it invertible.
+    let mut diagonal_sum = 0.0;
+    let mut diagonal_n = 0usize;
     for t in &triplets {
-        if t.row == t.col {diagonal_sum += t.val; diagonal_n += 1;}
+        if t.row == t.col {
+            diagonal_sum += t.val;
+            diagonal_n += 1;
+        }
     }
 
-    let mean = if diagonal_n > 0 {diagonal_sum / diagonal_n as f64} else {1.0};
+    let mean = if diagonal_n > 0 {
+        diagonal_sum / diagonal_n as f64
+    } else {
+        1.0
+    };
 
     for &g in grounded {
-        triplets.push(Triplet {row: g, col: g, val: mean});
+        triplets.push(Triplet {
+            row: g,
+            col: g,
+            val: mean,
+        });
     }
 
     SparseColMat::try_new_from_triplets(n_reduced, n_reduced, &triplets).unwrap()
-
 }
 
-
-/// Operator for the Projected Preconditioned Conjugate Gradient method 
-/// See: chp6 of https://page.math.tu-berlin.de/~liesen/Publicat/BenGolLie05.pdf 
-/// and https://www.hsl.rl.ac.uk/catalogue/hsl_mi27.html 
-/// 
+/// Operator for the Projected Preconditioned Conjugate Gradient method
+/// See: chp6 of https://page.math.tu-berlin.de/~liesen/Publicat/BenGolLie05.pdf
+/// and https://www.hsl.rl.ac.uk/catalogue/hsl_mi27.html
+///
 /// Note: this is constructed after G has already been gauge-pinned
 pub struct Projector {
-    l_inv: Llt<usize, f64>, 
+    l_inv: Llt<usize, f64>,
     g: Triplets,
     d_inv: Vec<f64>,
-    y_el: RefCell<Vec<f64>>, 
+    y_el: RefCell<Vec<f64>>,
     y_n: RefCell<Vec<f64>>,
-    n_el: usize, 
-    n_reduced: usize
-} 
+    n_el: usize,
+    n_reduced: usize,
+}
 
 impl Projector {
-    pub fn new(l: &SparseColMat<usize, f64>, g: &Triplets, d_inv: &[f64], n_el: usize, n_reduced: usize) -> Self {
-
+    pub fn new(
+        l: &SparseColMat<usize, f64>,
+        g: &Triplets,
+        d_inv: &[f64],
+        n_el: usize,
+        n_reduced: usize,
+    ) -> Self {
         // Compute L^-1 by perform a sparse Cholesky solve
-        let l_inv: Llt<usize, f64> = l.sp_cholesky(Side::Lower).expect("L not SPD after gauge pinning");
+        let l_inv: Llt<usize, f64> = l
+            .sp_cholesky(Side::Lower)
+            .expect("L not SPD after gauge pinning");
 
         // Create temporary workspaces for apply() functions
-        let y_el = vec![0.0; 3*n_el];
+        let y_el = vec![0.0; 3 * n_el];
         let y_n = vec![0.0; n_reduced];
 
         Self {
-            l_inv, 
-            g: g.to_vec(), 
-            d_inv: d_inv.to_vec(), 
+            l_inv,
+            g: g.to_vec(),
+            d_inv: d_inv.to_vec(),
             y_el: RefCell::new(y_el),
             y_n: RefCell::new(y_n),
-            n_el, 
-            n_reduced
+            n_el,
+            n_reduced,
         }
     }
 
@@ -355,23 +393,45 @@ impl Projector {
     // `Pi v = v - (D^-1 G L^-1 G^T) v`
     pub fn project(&self, v: &mut [f64]) {
         // Clear workspace
-        self.y_el.borrow_mut().fill(0.0);
-        self.y_n.borrow_mut().fill(0.0);
+        let mut y_el = self.y_el.borrow_mut();
+        let mut y_n = self.y_n.borrow_mut();
+        y_el.fill(0.0);
+        y_n.fill(0.0);
 
+        // G is (3Ne x Nr), so G^T is (Nr x 3Ne); v must be (3Ne)
+        assert_eq!(v.len(), 3 * self.n_el);
+
+        // y_n = G^T * v
+        for &(r, c, val) in self.g.iter() {
+            // Max value of r is 3Ne-1; max value of c is Nr-1
+            y_n[c] += val * v[r];
+        }
+
+        // y_n = L^-1 * y_n
+        self.l_inv
+            .solve_in_place(MatMut::from_column_major_slice_mut(
+                &mut y_n,
+                self.n_reduced,
+                1,
+            ));
+
+        // y_e = G * y_n
+        for &(r, c, val) in self.g.iter() {
+            y_el[r] += val * y_n[c];
+        }
+
+        // Pi * v = v - D^-1 * y_e
+        for i in 0..v.len() {
+            v[i] -= y_el[i] * self.d_inv[i];
+        }
     }
-}
-
-impl LinearOperator for Projector {
-
 }
 
 impl Preconditioner for Projector {
     // Compute Pi * P^-1 * Pi^T
-    fn apply(&self, x: &[f64], out: &mut [f64]) {
-
-    }
+    fn apply(&self, x: &[f64], out: &mut [f64]) {}
     fn len(&self) -> usize {
-        3*self.n_el
+        3 * self.n_el
     }
 }
 
