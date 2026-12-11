@@ -246,19 +246,6 @@ fn rz(p: &Vec3) -> (f64, f64) {
     (p[0].hypot(p[1]), p[2])
 }
 
-// Sort node sets by RZ coordinates
-fn sort_nodes(mesh: &Mesh, node_set: &[usize]) -> Vec<usize> {
-    let mut sorted = node_set.to_vec();
-    sorted.sort_by(|&a, &b| {
-        let (ra, za) = rz(&mesh.nodes[a]);
-        let (rb, zb) = rz(&mesh.nodes[b]);
-        za.partial_cmp(&zb)
-            .unwrap()
-            .then(ra.partial_cmp(&rb).unwrap())
-    });
-    sorted
-}
-
 // Assemble the constraint-gradient matrix G
 //
 // This matrix is 3*num_elems x num_nodes. The first num_elems rows are for the
@@ -294,27 +281,6 @@ pub fn assemble_g(
         }
     }
     triplets
-}
-
-/// Assemble the momentum diagonal, diag(A) = R + M[e,e]/dt
-///
-/// Computing M[e,e] can't be a simple loop over self-fields, because for cyclic
-/// calculations, there are n_sectors-1 additional terms to consider.
-pub fn assemble_d(mesh: &Mesh, r: &Diag<f64>, dt: f64, m: &impl LinearOperator) -> Vec<f64> {
-    let inv_dt: f64 = 1.0 / dt;
-    let n_el = mesh.n_elems();
-    let mut d: Vec<f64> = vec![0.0; 3 * n_el];
-    m.diagonal(&mut d);
-
-    for c in 0..3 {
-        for i in 0..n_el {
-            let k = c * n_el + i;
-            d[k] = r[i] + d[k] * inv_dt;
-        }
-    }
-
-    debug_assert!(d.iter().all(|&v| v > 0.0 && v.is_finite()));
-    d
 }
 
 /// Assemble the nodal graph Laplacian, `L = G^T D^-1 G`
