@@ -151,6 +151,7 @@ pub fn find_pin_nodes(connectivity: &[[u32; 4]], n_nodes: usize, verbose: bool) 
 /// This function shouldn't be used for cyclic faces that enter the second or
 /// third cartesien quadrants (phi > pi or phi < pi), because atan2() doesn't
 /// correctly compute the angle for these nodes.
+/// Warning: The sector must not cross the -x axis (theta = +/- pi).
 ///
 /// To use: node_map[original index] -> reduced index
 ///
@@ -185,17 +186,29 @@ pub fn find_cyclic_nodes(
         high.len(),
         "Cut cyclic boundary faces do not have matching node counts."
     );
-    let n_pairs = low.len();
+    let n_pairs: usize = low.len();
 
-    // Compute matching pairs by sorting the low and high node sets by rz coordinates
+    // Compute matching pairs by comparing nodes on the high face with those on the low face
     let mut pairs: Vec<(usize, usize)> = Vec::with_capacity(n_pairs);
-    let high_sorted = sort_nodes(mesh, &high);
-    let low_sorted = sort_nodes(mesh, &low);
-    for i in 0..n_pairs {
-        let (hr, hz) = rz(&mesh.nodes[high_sorted[i]]);
-        let (lr, lz) = rz(&mesh.nodes[low_sorted[i]]);
-        assert!((hr - lr).abs() < tol_distance && (hz - lz).abs() < tol_distance);
-        pairs.push((low_sorted[i], high_sorted[i]));
+    let mut used = vec![false; n_pairs];
+
+    for &h in &high {
+        let (hr, hz) = rz(&mesh.nodes[h]);
+        let mut found: Option<usize> = None;
+        for (k, &l) in low.iter().enumerate() {
+            let (lr, lz) = rz(&mesh.nodes[l]);
+            if (hr - lr).abs() < tol_distance && (hz - lz).abs() < tol_distance {
+                assert!(
+                    found.is_none(),
+                    "High node {h} matches more than one low node.",
+                );
+                found = Some(k);
+            }
+        }
+        let k = found.unwrap_or_else(|| panic!("High node {h} has no low-face match."));
+        assert!(!used[k], "Low node {} was matched twice.", low[k]);
+        used[k] = true;
+        pairs.push((low[k], h));
     }
 
     // Determine which nodes are 'folded' into the other
@@ -216,11 +229,10 @@ pub fn find_cyclic_nodes(
     for (l, h) in pairs {
         node_map[h] = node_map[l];
     }
-
     if verbose {
         println!(
             "Computed an angular extent of {:.3} degrees each for {} total sectors.",
-            theta_total * 180.0 / (2.0 * PI),
+            theta_total * 180.0 / PI,
             n_sectors
         );
         println!("{} matching cyclic node pairs found.", n_pairs);
