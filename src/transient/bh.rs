@@ -12,41 +12,21 @@
 //! 2. Significantly more complex setup and preconditioning
 
 use crate::{
-    biotsavart::{IntegrationMethod, RequestedField, SourceVectors, a_field},
-    check_lengths,
-    krylov::LinearOperator,
+    biotsavart::RequestedField,
+    check_lengths, get_nthreads,
+    krylov::{KrylovResult, KrylovSolver, LinearOperator, PcgSolver, Workspace},
     mesh::Mesh,
     octree::{Octree, OctreeSettings, Source},
+    sources::a_current_tet4,
     transient::common::{
-        TransientOptions, assemble_d, assemble_g, assemble_r, find_cyclic_nodes, find_pin_nodes,
+        ProjectedOperator, ProjectedPreconditioner, Projector, TransientOptions, assemble_g,
+        assemble_l, assemble_r, find_cyclic_nodes, find_pin_nodes,
     },
     types::{Vec3, vec3_to_3vec},
 };
-use faer::{diag::Diag, sparse::SparseColMat};
+use faer::diag::Diag;
 use ndarray::{Array1, Array3};
-use std::cell::RefCell;
-use std::f64::consts::PI;
-
-struct KktSystem {
-    r: Diag<f64>,
-    g: SparseColMat<usize, f64>,
-    octree: Octree,
-    dt: f64,
-}
-
-impl KktSystem {
-    // Returns the rhs of the KKT system
-    fn matvec(&self, j_kp1: &[f64], phi_kp1: &[f64], out: &mut [f64]) {
-
-        // top = r + bh(J^{k+1]})/dt + g * phi^{k+1}
-        // bot = g^T * J^{k+1}
-        // rhs = stack(top, bot)
-
-        // bh(J) -> 3*Nel (Jx, Jy, Jz)
-        // g -> (3*Nel, Nr)
-        // Nr -> reduced number of nodes (after gauge pinning removes some DOF)
-    }
-}
+use std::{cell::RefCell, f64::consts::PI, thread};
 
 /// Rotate a position vector around the z-axis by a specified angle
 fn rotate(v: &Vec3, angle: f64) -> Vec3 {
@@ -72,7 +52,6 @@ struct BhOperator<'a> {
     n_sectors: usize,
     sector_angle: f64,
     sector_mesh: &'a Mesh,
-    n_nodes_in_sector: usize,
     n_elems_in_sector: usize,
     jdensity: RefCell<Vec<Vec3>>,
 
@@ -84,7 +63,7 @@ struct BhOperator<'a> {
 }
 
 impl<'a> BhOperator<'a> {
-    fn new(
+    pub fn new(
         mesh: &'a Mesh,
         n_sectors: usize,
         settings: &OctreeSettings,
@@ -98,7 +77,7 @@ impl<'a> BhOperator<'a> {
         // Unit x-direction jdensity
         let mut jdensity: Vec<Vec3> = vec![Vec3::default(); n_sectors * mesh.n_elems()];
         for i in 0..jdensity.len() {
-            jdensity[i][1] = 1.0;
+            jdensity[i][0] = 1.0;
         }
 
         let (nodes, connectivity) = if n_sectors > 1 {
@@ -116,7 +95,7 @@ impl<'a> BhOperator<'a> {
                 }
                 for j in 0..n_elems_in_sector {
                     connectivity[s * n_elems_in_sector + j] =
-                        increment_element(&connectivity[j], n_nodes_in_sector);
+                        increment_element(&connectivity[j], s * n_nodes_in_sector);
                 }
             }
 
@@ -139,81 +118,110 @@ impl<'a> BhOperator<'a> {
             n_sectors,
             sector_angle: sector_angle,
             sector_mesh: mesh,
-            n_nodes_in_sector,
             n_elems_in_sector,
             jdensity: RefCell::new(jdensity),
             update_centers: RefCell::new(false),
             r: r.clone(),
-            diag_a: Self::build_diagonal(
-                mesh,
-                (&targets.0, &targets.1, &targets.2),
-                r,
-                dt,
-                n_sectors,
-                sector_angle,
-            ),
+            diag_a: Self::build_diagonal(mesh, r, dt, n_sectors),
             dt,
             targets,
         }
     }
 
+    // Compute self-coupling terms of the momentum diagonal and store in `sxy` and `sz`
+    //
+    // Note: this function uses all available parallelism
+    fn self_coupling(mesh: &Mesh, n_sectors: usize, sxy: &mut [f64], sz: &mut [f64]) {
+        let n_el: usize = check_lengths!(mesh.centroids, sxy, sz);
+        let n_threads: usize = get_nthreads(0);
+
+        // Angle enclosed by the sector
+        let angle_sector = 2.0 * PI / n_sectors as f64;
+
+        // Angle transformations for each sector (cos, sin)
+        let (cs, sn): (Vec<f64>, Vec<f64>) = (0..n_sectors)
+            .map(|s| {
+                let a = s as f64 * angle_sector;
+                (a.cos(), a.sin())
+            })
+            .unzip();
+
+        // Chunk for parallel solve
+        let chunk_size: usize = n_el.div_ceil(n_threads);
+        let chunks = sxy.chunks_mut(chunk_size).zip(sz.chunks_mut(chunk_size));
+
+        let (cs, sn) = (&cs, &sn);
+        thread::scope(|sc| {
+            for (ci, (sxy_c, sz_c)) in chunks.enumerate() {
+                sc.spawn(move || {
+                    // Per-thread buffers for targets and their fields
+                    let (mut tx, mut ty, mut tz, mut ax, mut ay, mut az): (
+                        Vec<f64>,
+                        Vec<f64>,
+                        Vec<f64>,
+                        Vec<f64>,
+                        Vec<f64>,
+                        Vec<f64>,
+                    ) = (
+                        vec![0.0; n_sectors],
+                        vec![0.0; n_sectors],
+                        vec![0.0; n_sectors],
+                        vec![0.0; n_sectors],
+                        vec![0.0; n_sectors],
+                        vec![0.0; n_sectors],
+                    );
+
+                    // Process each element in the chunk
+                    // `k` is the index within the chunk, `e` is the index within the mesh
+                    for (k, e) in (ci * chunk_size..).take(sxy_c.len()).enumerate() {
+                        let c: Vec3 = mesh.centroids[e];
+
+                        // Rotate the element through each sector and store
+                        for s in 0..n_sectors {
+                            tx[s] = cs[s] * c[0] + sn[s] * c[1];
+                            ty[s] = -sn[s] * c[0] + cs[s] * c[1];
+                            tz[s] = c[2];
+                        }
+
+                        ax.fill(0.0);
+                        ay.fill(0.0);
+                        az.fill(0.0);
+
+                        // Compute the coupling of a given element against its rotated images
+                        // by evaluating a unit source vector in the x-direction only
+                        a_current_tet4(
+                            &mesh.elem_nodes(e),
+                            &Vec3([1.0, 0.0, 0.0]),
+                            (&tx, &ty, &tz),
+                            (&mut ax, &mut ay, &mut az),
+                        );
+
+                        // Coupling at the target element is the sum of all image sectors
+                        sxy_c[k] = (0..n_sectors).map(|s| cs[s] * ax[s]).sum();
+                        sz_c[k] = ax.iter().sum();
+                    }
+                });
+            }
+        });
+    }
+
     /// Build the momentum diagonal
     /// D = diag(A) -> 3*Ne tall
     /// d[c*Ne+e] = M[e,e]/dt + R[e] (for non cyclic models)
-    /// TODO: parallelize this function
-    fn build_diagonal(
-        mesh: &Mesh,
-        targets: (&[f64], &[f64], &[f64]),
-        r: &Diag<f64>,
-        dt: f64,
-        n_sectors: usize,
-        sector_angle: f64,
-    ) -> Vec<f64> {
+    fn build_diagonal(mesh: &Mesh, r: &Diag<f64>, dt: f64, n_sectors: usize) -> Vec<f64> {
         let n_el: usize = mesh.n_elems();
         let mut d: Vec<f64> = vec![0.0; 3 * n_el];
 
-        // Allocate temporary workspace and set jdensity vectors to unit value
-        let mut temp_mesh: Mesh = mesh.clone();
+        let (mut sxy, mut sz): (Vec<f64>, Vec<f64>) = (vec![0.0; n_el], vec![0.0; n_el]);
+        Self::self_coupling(&mesh, n_sectors, &mut sxy, &mut sz);
 
         for e in 0..n_el {
-            let c = mesh.centroids[e];
-
-            for k in 0..3 {
-                let mut acc = 0.0;
-                for s in 0..n_sectors {
-                    let current_angle = s as f64 * sector_angle;
-                    if s > 0 {
-                        for e in 0..mesh.n_nodes() {
-                            temp_mesh.nodes[e] = rotate(&mesh.nodes[e], current_angle);
-                        }
-                    }
-
-                    let mut junit = Vec3([0.0, 0.0, 0.0]);
-                    junit[k] = 1.0;
-                    let j_src = rotate(&junit, current_angle);
-
-                    let connectivity = [temp_mesh.connectivity[e]];
-
-                    let (mut ax, mut ay, mut az) = ([0.0], [0.0], [0.0]);
-                    a_field(
-                        &temp_mesh.nodes,
-                        &connectivity,
-                        SourceVectors::CurrentDensity(&[j_src]),
-                        (
-                            &targets.0[e..e + 1],
-                            &targets.1[e..e + 1],
-                            &targets.2[e..e + 1],
-                        ),
-                        (&mut ax, &mut ay, &mut az),
-                        IntegrationMethod::Element,
-                        1,
-                    );
-                    acc += [ax[0], ay[0], az[0]][k];
-                }
-                d[k * n_el + e] = r[e] + acc * mesh.volumes[e] / dt;
-            }
+            let vol_div_dt = mesh.volumes[e] / dt;
+            let dxy_e = r[e] + sxy[e] * vol_div_dt;
+            d[e] = dxy_e;
+            d[e + n_el] = dxy_e;
+            d[e + 2 * n_el] = r[e] + sz[e] * vol_div_dt;
         }
-
         d
     }
 }
@@ -243,6 +251,9 @@ impl LinearOperator for BhOperator<'_> {
         let (out_y, out_z) = out_yz.split_at_mut(self.n_elems_in_sector);
 
         // Compute M*J
+        out_x.fill(0.0);
+        out_y.fill(0.0);
+        out_z.fill(0.0);
         self.octree.borrow_mut().compute_fields(
             (&self.targets.0, &self.targets.1, &self.targets.2),
             (out_x, out_y, out_z),
@@ -266,7 +277,8 @@ impl LinearOperator for BhOperator<'_> {
     }
 
     fn len(&self) -> usize {
-        self.sector_mesh.n_elems()
+        // Operator applies to dof = 3x n_elems in one sector
+        3 * self.n_elems_in_sector
     }
 }
 
@@ -280,9 +292,11 @@ pub fn solve(
     options: TransientOptions,
 ) -> (Array1<f64>, Array3<f64>, Array3<f64>, Array3<f64>) {
     let n_elem: usize = mesh.n_elems();
+
+    // Treat a noncyclic model as one sector
     let n_sectors = match &options.cyclic {
         Some(c) => c.n_sectors,
-        None => 0usize,
+        None => 1usize,
     };
 
     let dt: f64 = tmax / (nt - 1) as f64;
@@ -331,14 +345,70 @@ pub fn solve(
         find_pin_nodes(&mesh.connectivity, mesh.n_nodes(), options.verbose)
     };
 
-    // Create the Barnes-Hut linear operator
+    // Setup
 
-    let n_dof = 3 * n_elem + n_reduced;
     let g: Vec<(usize, usize, f64)> = assemble_g(mesh, &node_map, n_reduced, &grounded);
     let r = assemble_r(mesh, rho_values, rho_indices);
     let m = BhOperator::new(mesh, n_sectors, &options.octree_settings, &r, dt);
-    let d = assemble_d(mesh, &r, dt, &m);
-    // let l = assemble_l(&g, &d, n_elem, n_reduced);
+    let mut d = vec![0.0; 3 * n_elem];
+    m.diagonal(&mut d);
+    let d_inv: Vec<f64> = d.iter().map(|x| 1.0 / x).collect();
+    let l = assemble_l(&g, &d, n_elem, n_reduced, &grounded);
+    let projector = Projector::new(&l, &g, &d_inv, n_elem, n_reduced);
+    let n = 3 * n_elem;
+    let operator = ProjectedOperator::new(&m, &projector, RefCell::new(vec![0.0; n]));
+    let preconditioner = ProjectedPreconditioner::new(&projector, &d_inv);
+    let pcg = PcgSolver {
+        max_iterations: 1000,
+        rtol: options.rtol,
+        stagnation_window: 100,
+    };
+
+    // Allocate memory for the solve
+    let mut ws = Workspace::new(n);
+    let (mut f, mut j0, mut j_new, mut j_prev): (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) =
+        (vec![0.0; n], vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+
+    // At time t = 0, eddy currents are zero and the fields are just the external fields
+    for e in 0..n_elem {
+        for c in 0..3 {
+            a[[0, e, c]] = a_ext[[0, e, c]];
+            b[[0, e, c]] = b_ext[[0, e, c]];
+        }
+    }
+
+    // Time march
+    for t in 1..nt {
+        time[t] = t as f64 * dt;
+
+        // f = A * J^k
+        m.apply(&j_prev, &mut f);
+
+        // f = M/dt * J^k - V * da/dt
+        for c in 0..3 {
+            for e in 0..n_elem {
+                let i = c * n_elem + e;
+                let dadt = (a_ext[[t, e, c]] - a_ext[[t - 1, e, c]]) / dt;
+                f[i] -= r[e] * j_prev[i] + mesh.volumes[e] * dadt;
+            }
+        }
+
+        projector.project_transpose(&mut f);
+        j0.copy_from_slice(&j_prev);
+        projector.project(&mut j0);
+
+        match pcg.solve(&mut ws, &operator, &preconditioner, &j0, &f, &mut j_new) {
+            KrylovResult::Converged(..) | KrylovResult::ZeroRhs => {}
+            other => panic!("Timestep {t}: {other}"),
+        }
+
+        for c in 0..3 {
+            for e in 0..n_elem {
+                j[[t, e, c]] = j_new[c * n_elem + e];
+            }
+        }
+        std::mem::swap(&mut j_prev, &mut j_new);
+    }
 
     (time, j, a, b)
 }
