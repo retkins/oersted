@@ -1,12 +1,9 @@
 //! Internals used by multiple transient solvers
-#![allow(unused)]
 
 use faer::{
     MatMut, Side,
-    col::Ref,
     diag::Diag,
     linalg::solvers::Solve,
-    matrix_free::LinOp,
     sparse::{SparseColMat, Triplet, linalg::solvers::Llt},
 };
 
@@ -18,8 +15,8 @@ use crate::{
     octree::OctreeSettings,
     types::Vec3,
 };
-use std::f64::consts::PI;
 use std::{assert_eq, cell::RefCell};
+use std::{f64::consts::PI, unimplemented};
 
 pub type Triplets = Vec<(usize, usize, f64)>;
 
@@ -148,9 +145,6 @@ pub fn find_pin_nodes(connectivity: &[[u32; 4]], n_nodes: usize, verbose: bool) 
 /// Returns: node renumbering to use when forming the G matrix,
 /// and the count of reduced nodes (number of phi DOF).
 ///
-/// This function shouldn't be used for cyclic faces that enter the second or
-/// third cartesien quadrants (phi > pi or phi < pi), because atan2() doesn't
-/// correctly compute the angle for these nodes.
 /// Warning: The sector must not cross the -x axis (theta = +/- pi).
 ///
 /// To use: node_map[original index] -> reduced index
@@ -397,8 +391,6 @@ impl Projector {
         }
     }
 
-    // Project onto a vector `v`:
-    // `Pi v = v - (D^-1 G L^-1 G^T) v`
     /// Project onto a vector `v`:
     /// `Pi v = v - (D^-1 G L^-1 G^T) v`
     pub fn project(&self, v: &mut [f64]) {
@@ -538,14 +530,15 @@ impl Preconditioner for ProjectedPreconditioner<'_> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use std::assert_eq;
 
-    /// Simple test of the pinned-node finding algorithm. Two 2d meshes of
-    /// triangles, one with 3 elements and the other with two. The pinned nodes
-    /// should be 0 (lowest on first body) and 5 (the lowest on the second body).
-    /// Nodes are numbered from 0, so these are indices of the nodes themselves.
+    // Simple test of the pinned-node finding algorithm. Two 2d meshes of
+    // triangles, one with 3 elements and the other with two. The pinned nodes
+    // should be 0 (lowest on first body) and 5 (the lowest on the second body).
+    // Nodes are numbered from 0, so these are indices of the nodes themselves.
     #[test]
-    fn test() {
+    fn test_node_pinning() {
         let connectivity = [[0, 1, 2], [1, 3, 2], [3, 4, 2], [5, 7, 6], [5, 8, 7]];
         let n_nodes = 9usize;
 
