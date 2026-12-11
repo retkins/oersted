@@ -243,6 +243,19 @@ class Mesh:
         return Mesh(nodes, connectivity)
 
 
+def combine_meshes(meshes: list[Mesh]) -> tuple[Mesh, list[int]]:
+    """Combine multiple meshes and return their associated material indices"""
+
+    mesh = meshes[0]
+    material_indices: list[int] = [0]
+
+    for i in range(1, len(meshes)):
+        mesh = mesh.append(meshes[i])
+        material_indices.append(material_indices[i - 1] + meshes[i-1].num_elems)
+
+    return (mesh, material_indices)
+
+
 def plot_mesh(
     mesh: Mesh,
     filename: Path | str | None = None,
