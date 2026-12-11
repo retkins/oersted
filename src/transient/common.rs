@@ -297,7 +297,6 @@ pub fn assemble_l(
 ) -> SparseColMat<usize, f64> {
     // G is size `3*n_el x n_reduced`, sparse
     // L is square and size `n_reduced`, sparse
-    let g_size = 3 * n_el + n_reduced;
 
     // Reorganize `G` such that all row components are collected
     // g_by_row[row_idx][i] = (col, val)
@@ -308,6 +307,8 @@ pub fn assemble_l(
         g_by_row[row].push((col, val));
     }
 
+    let mut diag: Vec<f64> = vec![0.0; n_reduced];
+
     // Form triplets of L to assemble as a CSC.
     let mut triplets: Vec<Triplet<usize, usize, f64>> = Vec::with_capacity(48 * n_el);
     for row in 0..3 * n_el {
@@ -315,6 +316,7 @@ pub fn assemble_l(
 
         // Compute the entries of L as a sum of outer products
         for &(p, vp) in &g_by_row[row] {
+            diag[p] += d_inv * vp * vp; // G^T * D^-1 * G
             for &(q, vq) in &g_by_row[row] {
                 triplets.push(Triplet {
                     row: p,
@@ -328,26 +330,24 @@ pub fn assemble_l(
     // Where L has been gauge-pinned, the entries are zero and therefore this matrix is
     // now singular. Later it must be inverted, so artificial values need to be added to
     // its diagonal to make it invertible.
-    let mut diagonal_sum = 0.0;
-    let mut diagonal_n = 0usize;
-    for t in &triplets {
-        if t.row == t.col {
-            diagonal_sum += t.val;
-            diagonal_n += 1;
-        }
+
+    let mut is_pin = vec![false; n_reduced];
+    for &g in grounded {
+        is_pin[g] = true;
     }
 
-    let mean = if diagonal_n > 0 {
-        diagonal_sum / diagonal_n as f64
-    } else {
-        1.0
-    };
+    let (sum, n) = (0..n_reduced)
+        .filter(|&i| !is_pin[i])
+        .fold((0.0, 0usize), |(s, n), i| (s + diag[i], n + 1));
+    let pin_val = if n > 0 { sum / n as f64 } else { 1.0 };
+
+    assert!(pin_val > 0.0 && pin_val.is_finite());
 
     for &g in grounded {
         triplets.push(Triplet {
             row: g,
             col: g,
-            val: mean,
+            val: pin_val,
         });
     }
 
