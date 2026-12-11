@@ -360,7 +360,7 @@ pub fn assemble_l(
 ///
 /// Note: this is constructed after G has already been gauge-pinned
 pub struct Projector {
-    l_inv: Llt<usize, f64>,
+    l_chol: Llt<usize, f64>,
     g: Triplets,
     d_inv: Vec<f64>,
     y_el: RefCell<Vec<f64>>,
@@ -378,7 +378,7 @@ impl Projector {
         n_reduced: usize,
     ) -> Self {
         // Compute L^-1 by perform a sparse Cholesky solve
-        let l_inv: Llt<usize, f64> = l
+        let l_chol: Llt<usize, f64> = l
             .sp_cholesky(Side::Lower)
             .expect("L not SPD after gauge pinning");
 
@@ -387,7 +387,7 @@ impl Projector {
         let y_n = vec![0.0; n_reduced];
 
         Self {
-            l_inv,
+            l_chol,
             g: g.to_vec(),
             d_inv: d_inv.to_vec(),
             y_el: RefCell::new(y_el),
@@ -399,6 +399,8 @@ impl Projector {
 
     // Project onto a vector `v`:
     // `Pi v = v - (D^-1 G L^-1 G^T) v`
+    /// Project onto a vector `v`:
+    /// `Pi v = v - (D^-1 G L^-1 G^T) v`
     pub fn project(&self, v: &mut [f64]) {
         // Clear workspace
         let mut y_el = self.y_el.borrow_mut();
@@ -416,7 +418,7 @@ impl Projector {
         }
 
         // y_n = L^-1 * y_n
-        self.l_inv
+        self.l_chol
             .solve_in_place(MatMut::from_column_major_slice_mut(
                 &mut y_n,
                 self.n_reduced,
@@ -433,13 +435,104 @@ impl Projector {
             v[i] -= y_el[i] * self.d_inv[i];
         }
     }
+
+    /// Project the transpose of `Pi` onto `v`
+    /// `Pi^T * v = v - (G * L^-1 * G^T * D^-1) * v`
+    pub fn project_transpose(&self, v: &mut [f64]) {
+        // Clear workspace
+        let mut y_el = self.y_el.borrow_mut();
+        let mut y_n = self.y_n.borrow_mut();
+        y_el.fill(0.0);
+        y_n.fill(0.0);
+
+        // G is (3Ne x Nr), so G^T is (Nr x 3Ne); v must be (3Ne)
+        assert_eq!(v.len(), 3 * self.n_el);
+
+        // y_el = D^-1 * v
+        for i in 0..y_el.len() {
+            y_el[i] = self.d_inv[i] * v[i];
+        }
+
+        // y_n = G^T * y_e
+        for &(r, c, val) in self.g.iter() {
+            y_n[c] += val * y_el[r];
+        }
+
+        // y_n = L^-1 * y_n
+        self.l_chol
+            .solve_in_place(MatMut::from_column_major_slice_mut(
+                &mut y_n,
+                self.n_reduced,
+                1,
+            ));
+
+        // y_el = G * y_n
+        y_el.fill(0.0);
+        for &(r, c, val) in self.g.iter() {
+            y_el[r] += val * y_n[c];
+        }
+
+        // Pi * v = v - y_el
+        for i in 0..v.len() {
+            v[i] -= y_el[i];
+        }
+    }
 }
 
-impl Preconditioner for Projector {
-    // Compute Pi * P^-1 * Pi^T
-    fn apply(&self, x: &[f64], out: &mut [f64]) {}
+/// A~ = Pi^T * A Pi
+pub struct ProjectedOperator<'a, Op: LinearOperator> {
+    a: &'a Op,
+    projector: &'a Projector,
+    xp: RefCell<Vec<f64>>, // Caller-allocated scratch buffer of size 3*Ne
+}
+
+impl<'a, Op: LinearOperator> ProjectedOperator<'a, Op> {
+    pub fn new(a: &'a Op, projector: &'a Projector, xp: RefCell<Vec<f64>>) -> Self {
+        Self { a, projector, xp }
+    }
+}
+
+impl<Op: LinearOperator> LinearOperator for ProjectedOperator<'_, Op> {
+    fn apply(&self, x: &[f64], out: &mut [f64]) {
+        let mut xp = self.xp.borrow_mut();
+        xp.copy_from_slice(x);
+        self.projector.project(&mut xp);
+        self.a.apply(&xp, out);
+        self.projector.project_transpose(out);
+    }
+
+    fn diagonal(&self, _out: &mut [f64]) {
+        unimplemented!("Precondition with ProjectedPreconditioner");
+    }
+
     fn len(&self) -> usize {
-        3 * self.n_el
+        self.a.len()
+    }
+}
+
+/// P = Pi * D^-1 * Pi^T
+pub struct ProjectedPreconditioner<'a> {
+    projector: &'a Projector,
+    d_inv: &'a [f64],
+}
+
+impl<'a> ProjectedPreconditioner<'a> {
+    pub fn new(projector: &'a Projector, d_inv: &'a [f64]) -> Self {
+        Self { projector, d_inv }
+    }
+}
+
+impl Preconditioner for ProjectedPreconditioner<'_> {
+    fn apply(&self, x: &[f64], out: &mut [f64]) {
+        out.copy_from_slice(x);
+        self.projector.project_transpose(out);
+        for i in 0..out.len() {
+            out[i] *= self.d_inv[i];
+        }
+        self.projector.project(out);
+    }
+    fn len(&self) -> usize {
+        self.d_inv.len()
     }
 }
 
