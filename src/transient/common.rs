@@ -45,22 +45,52 @@ pub struct TransientOptions {
     pub octree_settings: OctreeSettings,
 }
 
-/// Assemble the resistance diagonal matrix R
+/// Assemble the resistance diagonal matrix R (length = Ne)
 ///
-/// This matrix has length `n_elems`, each of which are rho*vol[e]
+/// `r[e] = rho[e] * V[e]`
 ///
+/// The entries in `rho_indices` refer to the first element in the mesh that has the
+/// corresponding resistivity value.  
+/// Values of `rho_indices` must be increasing and must be less than the number of elements
 pub fn assemble_r(mesh: &Mesh, rho_values: &[f64], rho_indices: &[usize]) -> Diag<f64> {
-    assert_eq!(rho_values.len(), rho_indices.len());
-    let mut r = Diag::zeros(mesh.n_elems());
-    let mut j = 0usize;
-    let mut rho = rho_values[j];
-    for i in 0..mesh.n_elems() {
-        if i >= rho_indices[j + 1] {
-            j = i;
+    let n_rho = check_lengths!(rho_indices, rho_values);
+    let n_el = mesh.n_elems();
+
+    // Validity checks on material data input:
+    // 1. At least one resistivity value must be provided
+    // 2. The first element index must start at the beginning of the mesh
+    // 3. No resistance index can be greater than the largest index of the elements
+    // 4. The index values must be increasing
+    // 5. Resistivity values must be positive
+    assert!(n_rho > 0, "No resistivity values provided.");
+    assert!(
+        rho_indices[0] == 0,
+        "First resistivity index value was nonzero."
+    );
+    assert!(
+        rho_indices[n_rho - 1] < n_el,
+        "The last resistivity index will not index the mesh."
+    );
+    assert!(
+        rho_indices.windows(2).all(|w| w[0] < w[1]),
+        "Resistivity indices are not strictly increasing."
+    );
+    assert!(
+        rho_values.iter().all(|&r| r > 0.0),
+        "Resistance value was less than 0."
+    );
+
+    let mut r = Diag::zeros(n_el);
+    let mut j = 0usize; // Material region counter 
+
+    for i in 0..n_el {
+        if j < n_rho - 1 && i >= rho_indices[j + 1] {
+            j += 1;
         }
 
         r[i] = rho_values[j] * mesh.volumes[i];
     }
+
     r
 }
 
