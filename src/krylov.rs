@@ -88,6 +88,7 @@ pub enum KrylovResult {
     Breakdown(usize),
     ZeroUnknowns,
     ZeroRhs,
+    Stagnated(usize, f64),
 }
 
 impl Display for KrylovResult {
@@ -106,6 +107,7 @@ impl Display for KrylovResult {
             KrylovResult::ZeroUnknowns => write!(f, "Unknowns were length zero"),
             KrylovResult::ZeroRhs => write!(f, "RHS was zero, no solution needed"),
             KrylovResult::Breakdown(i) => write!(f, "Breakdown in SPD at iteration {}", i),
+            KrylovResult::Stagnated(i, best) => write!(f, "Stagnated at iteration {i} with best residual: {best}.")
         }
     }
 }
@@ -113,6 +115,7 @@ impl Display for KrylovResult {
 #[allow(non_snake_case)]
 pub struct Workspace {
     r: Vec<f64>,
+    x_best: Vec<f64>,
     z: Vec<f64>,
     p: Vec<f64>,
     ap: Vec<f64>,
@@ -125,6 +128,7 @@ impl Workspace {
     pub fn new(n: usize) -> Self {
         Self {
             r: vec![0.0; n],
+            x_best: vec![0.0;n],
             z: vec![0.0; n],
             p: vec![0.0; n],
             ap: vec![0.0; n],
@@ -134,7 +138,7 @@ impl Workspace {
         }
     }
     pub fn reset(&mut self, n: usize, max_iterations: usize) {
-        for v in [&mut self.r, &mut self.z, &mut self.p, &mut self.ap] {
+        for v in [&mut self.r, &mut self.x_best, &mut self.z, &mut self.p, &mut self.ap] {
             v.resize(n, 0.0);
         }
 
@@ -189,6 +193,7 @@ pub trait KrylovSolver {
 pub struct PcgSolver {
     pub max_iterations: usize,
     pub rtol: f64,
+    pub stagnation_window: usize, // set to 0 to disable; ~100
 }
 
 impl KrylovSolver for PcgSolver {
@@ -220,6 +225,7 @@ impl KrylovSolver for PcgSolver {
 
         // Start with x = x0
         x.copy_from_slice(x0);
+        ws.x_best.copy_from_slice(x0);
 
         // Compute initial residual `r0 = b - A*x0` and `z = M^-1 r`
         a.apply(x0, &mut ws.r);
@@ -236,6 +242,8 @@ impl KrylovSolver for PcgSolver {
         if rmag <= atol {
             return KrylovResult::Converged(0usize, rmag);
         }
+        let mut best = rmag;
+        let mut since_best = 0usize;
 
         let mut rz = dot(&ws.r, &ws.z);
 
@@ -246,7 +254,7 @@ impl KrylovSolver for PcgSolver {
             // Compute r_k^2 and alpha_k
             let den: f64 = dot(&ws.p, &ws.ap);
 
-            if den < 0.0 {
+            if !(den > 0.0) {
                 return KrylovResult::Breakdown(i + 1);
             }
             let alpha: f64 = rz / den;
@@ -258,8 +266,18 @@ impl KrylovSolver for PcgSolver {
             // Check for convergence
             let rmag = mag(&ws.r);
             if rmag < atol {
-                println!("Converged in {} iterations.", i + 1);
                 return KrylovResult::Converged(i + 1, rmag);
+            }
+            if rmag < best {
+                best = rmag;
+                since_best = 0;
+                ws.x_best.copy_from_slice(&x);
+            } else {
+                since_best += 1;
+                if self.stagnation_window > 0 && since_best >= self.stagnation_window {
+                    x.copy_from_slice(&ws.x_best);
+                    return KrylovResult::Stagnated(i + 1, best);
+                }
             }
 
             // Update z, `z = M^-1 r`
@@ -273,7 +291,6 @@ impl KrylovSolver for PcgSolver {
         }
 
         let rmag = mag(&ws.r);
-        println!("Did not converge");
         KrylovResult::DidNotConverge(self.max_iterations, rmag)
     }
 }
@@ -480,6 +497,7 @@ mod tests {
         let cg = PcgSolver {
             max_iterations: 10000,
             rtol: rtol,
+            stagnation_window: 100,
         };
 
         let mut ws = Workspace::new(n);
