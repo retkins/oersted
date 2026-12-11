@@ -585,4 +585,26 @@ mod tests {
             }
         }
     }
+
+    // Tests for assembling resistance diagonal
+
+    #[test]
+    fn test_resistance_diagonal() {
+        // Simple two-element mesh
+        let nodes = [
+            Vec3([0.0, 0.0, 0.0]),
+            Vec3([1.0, 0.0, 0.0]),
+            Vec3([0.0, 1.0, 0.0]),
+            Vec3([0.0, 0.0, 1.0]),
+            Vec3([0.0, 1.0, 2.0]),
+        ];
+        let elems: [[u32; 4]; 2] = [[0, 1, 2, 3], [0, 1, 2, 4]];
+        let rho_values = [1.0e-6, 2.0e-7];
+        let rho_indices = [0, 1];
+        let mesh = Mesh::new(&nodes, &elems);
+        let r = assemble_r(&mesh, &rho_values, &rho_indices);
+        for i in 0..r.dim() {
+            assert_eq!(r[i], mesh.volumes[i] * rho_values[i]);
+        }
+    }
 }
