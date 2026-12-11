@@ -107,7 +107,9 @@ impl Display for KrylovResult {
             KrylovResult::ZeroUnknowns => write!(f, "Unknowns were length zero"),
             KrylovResult::ZeroRhs => write!(f, "RHS was zero, no solution needed"),
             KrylovResult::Breakdown(i) => write!(f, "Breakdown in SPD at iteration {}", i),
-            KrylovResult::Stagnated(i, best) => write!(f, "Stagnated at iteration {i} with best residual: {best}.")
+            KrylovResult::Stagnated(i, best) => {
+                write!(f, "Stagnated at iteration {i} with best residual: {best}.")
+            }
         }
     }
 }
@@ -128,7 +130,7 @@ impl Workspace {
     pub fn new(n: usize) -> Self {
         Self {
             r: vec![0.0; n],
-            x_best: vec![0.0;n],
+            x_best: vec![0.0; n],
             z: vec![0.0; n],
             p: vec![0.0; n],
             ap: vec![0.0; n],
@@ -138,7 +140,13 @@ impl Workspace {
         }
     }
     pub fn reset(&mut self, n: usize, max_iterations: usize) {
-        for v in [&mut self.r, &mut self.x_best, &mut self.z, &mut self.p, &mut self.ap] {
+        for v in [
+            &mut self.r,
+            &mut self.x_best,
+            &mut self.z,
+            &mut self.p,
+            &mut self.ap,
+        ] {
             v.resize(n, 0.0);
         }
 

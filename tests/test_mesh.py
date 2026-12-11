@@ -44,7 +44,7 @@ def test_volume():
     """
 
     diff_allowable: float = 1e-4
-    mesh_size: float = 5  # mm, gmsh units
+    mesh_size: float = 5e-3  # m
     radius = 0.050  # m, user units
     volume_expected: float = (4.0 / 3.0) * np.pi * radius**3
     mesh = oersted.mesh_step("tests/data/sphere.stp", mesh_size, mesh_size)

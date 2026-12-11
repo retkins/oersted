@@ -251,7 +251,7 @@ def combine_meshes(meshes: list[Mesh]) -> tuple[Mesh, list[int]]:
 
     for i in range(1, len(meshes)):
         mesh = mesh.append(meshes[i])
-        material_indices.append(material_indices[i - 1] + meshes[i-1].num_elems)
+        material_indices.append(material_indices[i - 1] + meshes[i - 1].num_elems)
 
     return (mesh, material_indices)
 
@@ -329,7 +329,6 @@ def mesh_step(
     infile: Path | str,
     max_size: float,
     min_size: float = 0.0,
-    scale: float = 1e-3,
     n_sectors: int = 1,
 ) -> Mesh:
     """Mesh a step file using gmsh

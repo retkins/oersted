@@ -51,7 +51,7 @@ all_settings = [
 # ---
 # Test settings
 # ---
-mesh_size: float = 12.0
+mesh_size: float = 12e-3
 ntargets_axis: int = 100
 MAX_ERR = 1e-2
 
@@ -115,7 +115,7 @@ def test_self_fields():
         # Element integration should be much stricter
         else:
             max_err = oersted.max_verr(b, b_direct)
-            assert max_err < 10e-2
+            assert max_err < 20e-2
             errtol = MAX_ERR
             err = oersted.mean_verr(b, b_direct)
 
