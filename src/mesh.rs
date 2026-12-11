@@ -162,6 +162,11 @@ pub fn volumes(nodes: &[Vec3], connectivity: &[[u32; 4]], out: &mut [f64]) {
 
         out[i] = volume(&elem_nodes);
     }
+
+    assert!(
+        out.iter().all(|v| *v > 0.0),
+        "Element volume was not greater than zero."
+    );
 }
 
 /// Determine which faces in a mesh are on the surface
