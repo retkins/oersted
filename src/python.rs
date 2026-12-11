@@ -4,14 +4,15 @@ use numpy::{
     Element, PyArray1, PyArray2, PyArray3, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2,
     PyReadonlyArray3, PyUntypedArrayMethods,
 };
-use pyo3::prelude::*;
+use pyo3::{exceptions::PyValueError, prelude::*};
 
 use crate::{
     biotsavart::{self, IntegrationMethod, RequestedField, SourceVectors},
     check_lengths, magnetization,
     math::gradient,
     mesh,
-    octree::{self},
+    octree::{self, MultipoleOrder, OctreeSettings},
+    transient::{self, CyclicOptions, TransientOptions, TransientSolver},
     types::{Vec3, to_u32x4s, to_vec3s, to_vec3s_mut},
 };
 
@@ -430,15 +431,32 @@ fn atan2<'py>(
 #[pyfunction]
 fn transient_solve<'py>(
     py: Python<'py>,
+    // Mesh and material information
     nodes: PyReadonlyArray2<f64>,
     connectivity: PyReadonlyArray2<u32>,
-    rho: f64,
+    rho_values: Vec<f64>,
+    rho_indices: Vec<usize>,
+    // Time stepping and external fields
     nt: usize,
     tmax: f64,
     a_ext: PyReadonlyArray3<f64>,
     b_ext: PyReadonlyArray3<f64>,
-    use_bh: bool,
-    use_dense_iterative: bool,
+    // Solver and BH parameters
+    solver_name: &str,
+    rtol: f64,
+    octree_theta: f64,
+    octree_multipole_order: usize,
+    octree_max_leaf_size: u32,
+    octree_element_integration: bool,
+    octree_batch_size: u32,
+    n_threads_requested: u32,
+    verbose: bool,
+    // Cyclic options
+    cyclic_n_sectors: usize,
+    cyclic_low_angle: f64,
+    cyclic_high_angle: f64,
+    cyclic_atol_dist: f64,
+    cyclic_atol_angle: f64,
 ) -> PyResult<(
     Bound<'py, PyArray1<f64>>,
     Bound<'py, PyArray3<f64>>,
@@ -453,18 +471,62 @@ fn transient_solve<'py>(
     let a = a_ext.as_array().to_owned();
     let b = b_ext.as_array().to_owned();
 
-    let solver = if use_bh {
-        crate::transient::TransientSolver::BH
-    } else {
-        if use_dense_iterative {
-            crate::transient::TransientSolver::DenseIterative
-        } else {
-            crate::transient::TransientSolver::DenseDirect
+    let solver = match solver_name {
+        "dense-direct" => TransientSolver::DenseDirect,
+        "dense-iterative" => TransientSolver::DenseIterative,
+        "octree" => TransientSolver::BH,
+        s => {
+            return Err(PyValueError::new_err(format!(
+                "Unknown transient solver name: {s:?}"
+            )));
         }
     };
 
-    let (t, j_total, a_total, b_total) =
-        crate::transient::solve(&mesh, rho, nt, tmax, &a, &b, solver);
+    let cyclic_options: Option<CyclicOptions> = match cyclic_n_sectors {
+        1 => None,
+        _ => Some(CyclicOptions {
+            n_sectors: cyclic_n_sectors,
+            low_angle: cyclic_low_angle,
+            high_angle: cyclic_high_angle,
+            atol_distance: cyclic_atol_dist,
+            atol_angle: cyclic_atol_angle,
+        }),
+    };
+
+    let near_field_method = if octree_element_integration {
+        IntegrationMethod::Element
+    } else {
+        IntegrationMethod::Point
+    };
+
+    let multipole_order = MultipoleOrder::from_int(octree_multipole_order as u32);
+
+    let octree_settings = OctreeSettings {
+        theta: octree_theta,
+        max_leaf_size: octree_max_leaf_size,
+        multipole_order,
+        near_field_method,
+        n_threads_requested: n_threads_requested,
+        batch_size: octree_batch_size as usize,
+    };
+
+    let transient_options = TransientOptions {
+        solver,
+        verbose,
+        rtol,
+        cyclic: cyclic_options,
+        octree_settings,
+    };
+
+    let (t, j_total, a_total, b_total) = transient::solve(
+        &mesh,
+        (&rho_values, &rho_indices),
+        nt,
+        tmax,
+        &a,
+        &b,
+        transient_options,
+    );
 
     Ok((
         PyArray1::from_owned_array(py, t),
