@@ -22,7 +22,7 @@ use crate::{
         ProjectedOperator, ProjectedPreconditioner, Projector, TransientOptions, assemble_g,
         assemble_l, assemble_r, find_cyclic_nodes, find_pin_nodes,
     },
-    types::{Vec3, vec3_to_3vec},
+    types::{Vec3, split3, split3_mut, vec3_to_3vec},
 };
 use faer::diag::Diag;
 use ndarray::{Array1, Array3};
@@ -43,24 +43,6 @@ fn increment_element(elem: &[u32; 4], n: usize) -> [u32; 4] {
         elem[2] + n as u32,
         elem[3] + n as u32,
     ]
-}
-
-// Split a flat, contiguous output buffer into three by coordinates
-fn split3<'a>(out: &'a [f64]) -> (&'a[f64], &'a [f64], &'a [f64]) {
-    assert!(out.len() % 3 == 0, "Supplied output buffer has length not divisible by 3.");
-    let n = out.len() / 3;
-    let (out_x, out_yz) = out.split_at(n);
-    let (out_y, out_z) = out_yz.split_at(n);
-    (out_x, out_y, out_z)
-}
-
-// Split a mutable flat, contiguous output buffer into three by coordinates
-fn split3_mut<'a>(out: &'a mut [f64]) -> (&'a mut [f64], &'a mut [f64], &'a mut [f64]) {
-    assert!(out.len() % 3 == 0, "Supplied output buffer has length not divisible by 3.");
-    let n = out.len() / 3;
-    let (out_x, out_yz) = out.split_at_mut(n);
-    let (out_y, out_z) = out_yz.split_at_mut(n);
-    (out_x, out_y, out_z)
 }
 
 /// A Barnes-Hut (octree) operator for calculating portions of the dynamic system,
@@ -271,8 +253,6 @@ impl LinearOperator for BhOperator<'_> {
     fn apply(&self, x: &[f64], out: &mut [f64]) {
         self.load_j_density(x);
 
-        let (out_x, out_yz) = out.split_at_mut(self.n_elems_in_sector);
-        let (out_y, out_z) = out_yz.split_at_mut(self.n_elems_in_sector);
         let (out_x, out_y, out_z) = split3_mut(out);
 
         // Compute M*J
