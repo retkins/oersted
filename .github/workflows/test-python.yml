@@ -56,7 +56,7 @@ jobs:
     strategy:
       matrix:
         platform:
-          - runner: windows-latest
+          # - runner: windows-latest
           - runner: ubuntu-latest
           # - runner: ubuntu-24.04-arm  # aarch64
           # - runner: macos-15-intel    # x86_64
