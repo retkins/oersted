@@ -45,6 +45,24 @@ fn increment_element(elem: &[u32; 4], n: usize) -> [u32; 4] {
     ]
 }
 
+// Split a flat, contiguous output buffer into three by coordinates
+fn split3<'a>(out: &'a [f64]) -> (&'a[f64], &'a [f64], &'a [f64]) {
+    assert!(out.len() % 3 == 0, "Supplied output buffer has length not divisible by 3.");
+    let n = out.len() / 3;
+    let (out_x, out_yz) = out.split_at(n);
+    let (out_y, out_z) = out_yz.split_at(n);
+    (out_x, out_y, out_z)
+}
+
+// Split a mutable flat, contiguous output buffer into three by coordinates
+fn split3_mut<'a>(out: &'a mut [f64]) -> (&'a mut [f64], &'a mut [f64], &'a mut [f64]) {
+    assert!(out.len() % 3 == 0, "Supplied output buffer has length not divisible by 3.");
+    let n = out.len() / 3;
+    let (out_x, out_yz) = out.split_at_mut(n);
+    let (out_y, out_z) = out_yz.split_at_mut(n);
+    (out_x, out_y, out_z)
+}
+
 /// A Barnes-Hut (octree) operator for calculating portions of the dynamic system,
 /// including the self-inductance diagonal (D) and the momentum block (A)
 struct BhOperator<'a> {
@@ -132,11 +150,8 @@ impl<'a> BhOperator<'a> {
     // consideration and then rotating it to all sectors
     fn load_j_density(&self, j_new: &[f64]) {
         assert_eq!(j_new.len(), 3 * self.n_elems_in_sector);
-
-        // `j_new` is a column of all x's, then all y's, then all z's
-        let (jx, jyz) = j_new.split_at(self.n_elems_in_sector);
-        let (jy, jz) = jyz.split_at(self.n_elems_in_sector);
-        let n = check_lengths!(jx, jy, jz);
+        let (jx, jy, jz) = split3(j_new);
+        let n = self.n_elems_in_sector;
 
         // Rotate current density vectors to image sectors
         for i in 0..n {
@@ -258,6 +273,7 @@ impl LinearOperator for BhOperator<'_> {
 
         let (out_x, out_yz) = out.split_at_mut(self.n_elems_in_sector);
         let (out_y, out_z) = out_yz.split_at_mut(self.n_elems_in_sector);
+        let (out_x, out_y, out_z) = split3_mut(out);
 
         // Compute M*J
         out_x.fill(0.0);
