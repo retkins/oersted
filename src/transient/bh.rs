@@ -26,7 +26,7 @@ use crate::{
 };
 use faer::diag::Diag;
 use ndarray::{Array1, Array3};
-use std::{cell::RefCell, f64::consts::PI, thread};
+use std::{assert_eq, cell::RefCell, f64::consts::PI, thread};
 
 /// Rotate a position vector around the z-axis by a specified angle
 fn rotate(v: &Vec3, angle: f64) -> Vec3 {
@@ -116,7 +116,7 @@ impl<'a> BhOperator<'a> {
                 *settings,
             )),
             n_sectors,
-            sector_angle: sector_angle,
+            sector_angle,
             sector_mesh: mesh,
             n_elems_in_sector,
             jdensity: RefCell::new(jdensity),
@@ -126,6 +126,31 @@ impl<'a> BhOperator<'a> {
             dt,
             targets,
         }
+    }
+
+    // Update current density values by receiving jdensity for the sector under
+    // consideration and then rotating it to all sectors
+    fn load_j_density(&self, j_new: &[f64]) {
+        assert_eq!(j_new.len(), 3 * self.n_elems_in_sector);
+
+        // `j_new` is a column of all x's, then all y's, then all z's
+        let (jx, jyz) = j_new.split_at(self.n_elems_in_sector);
+        let (jy, jz) = jyz.split_at(self.n_elems_in_sector);
+        let n = check_lengths!(jx, jy, jz);
+
+        // Rotate current density vectors to image sectors
+        for i in 0..n {
+            self.jdensity.borrow_mut()[i] = Vec3([jx[i], jy[i], jz[i]]);
+            for s in 1..self.n_sectors {
+                let k = s * self.n_elems_in_sector + i;
+                self.jdensity.borrow_mut()[k] =
+                    rotate(&Vec3([jx[i], jy[i], jz[i]]), self.sector_angle * s as f64);
+            }
+        }
+
+        self.octree
+            .borrow_mut()
+            .update_jdensity(&self.jdensity.borrow(), self.update_centers.take());
     }
 
     // Compute self-coupling terms of the momentum diagonal and store in `sxy` and `sz`
@@ -229,24 +254,8 @@ impl<'a> BhOperator<'a> {
 impl LinearOperator for BhOperator<'_> {
     // Compute A*J = (R + M/dt)*J
     fn apply(&self, x: &[f64], out: &mut [f64]) {
-        // `x` is a column of all x's, then all y's
-        let (jx, jyz) = x.split_at(self.n_elems_in_sector);
-        let (jy, jz) = jyz.split_at(self.n_elems_in_sector);
-        let n = check_lengths!(jx, jy, jz);
+        self.load_j_density(x);
 
-        // Rotate current density vectors to image sectors
-        for i in 0..n {
-            self.jdensity.borrow_mut()[i] = Vec3([jx[i], jy[i], jz[i]]);
-            for s in 1..self.n_sectors {
-                let k = s * self.n_elems_in_sector + i;
-                self.jdensity.borrow_mut()[k] =
-                    rotate(&Vec3([jx[i], jy[i], jz[i]]), self.sector_angle * s as f64);
-            }
-        }
-
-        self.octree
-            .borrow_mut()
-            .update_jdensity(&self.jdensity.borrow(), self.update_centers.take());
         let (out_x, out_yz) = out.split_at_mut(self.n_elems_in_sector);
         let (out_y, out_z) = out_yz.split_at_mut(self.n_elems_in_sector);
 
