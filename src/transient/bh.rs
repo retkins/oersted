@@ -12,6 +12,7 @@
 //! 2. Significantly more complex setup and preconditioning
 
 use crate::{
+    MU0,
     biotsavart::RequestedField,
     check_lengths, get_nthreads,
     krylov::{KrylovResult, KrylovSolver, LinearOperator, PcgSolver, Workspace},
@@ -246,6 +247,30 @@ impl<'a> BhOperator<'a> {
         }
         d
     }
+
+    // Compute self-fields from current density
+    fn self_fields(&self, j_density: &[f64], a_out: &mut [f64], h_out: &mut [f64]) {
+        self.load_j_density(j_density);
+
+        a_out.fill(0.0);
+        h_out.fill(0.0);
+        let (ax, ay, az) = split3_mut(a_out);
+        let (hx, hy, hz) = split3_mut(h_out);
+
+        let (tx, ty, tz) = &self.targets;
+        self.octree.borrow().compute_fields(
+            (tx, ty, tz),
+            (ax, ay, az),
+            RequestedField::AField,
+            Source::CurrentDensity,
+        );
+        self.octree.borrow().compute_fields(
+            (tx, ty, tz),
+            (hx, hy, hz),
+            RequestedField::HField,
+            Source::CurrentDensity,
+        );
+    }
 }
 
 impl LinearOperator for BhOperator<'_> {
@@ -374,6 +399,8 @@ pub fn solve(
     let (mut f, mut j0, mut j_new, mut j_prev): (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) =
         (vec![0.0; n], vec![0.0; n], vec![0.0; n], vec![0.0; n]);
 
+    let (mut a_self, mut h_self): (Vec<f64>, Vec<f64>) = (vec![0.0; n], vec![0.0; n]);
+
     // At time t = 0, eddy currents are zero and the fields are just the external fields
     for e in 0..n_elem {
         for c in 0..3 {
@@ -412,6 +439,16 @@ pub fn solve(
                 j[[t, e, c]] = j_new[c * n_elem + e];
             }
         }
+
+        // Compute self fields and add to the total
+        m.self_fields(&j_new, &mut a_self, &mut h_self);
+        for c in 0..3 {
+            for e in 0..n_elem {
+                a[[t, e, c]] = a_ext[[t, e, c]] + a_self[e + c * n_elem];
+                b[[t, e, c]] = b_ext[[t, e, c]] + MU0 * h_self[e + c * n_elem];
+            }
+        }
+
         std::mem::swap(&mut j_prev, &mut j_new);
     }
 

@@ -12,13 +12,14 @@ use faer::{
 use ndarray::{Array1, Array3};
 
 use crate::{
-    biotsavart::{IntegrationMethod, SourceVectors, a_field},
+    MU0,
+    biotsavart::{IntegrationMethod, SourceVectors, a_field, h_field},
     krylov::{GmresSolver, KrylovSolver, MatrixOperator, Preconditioner, Workspace},
     mesh::Mesh,
     transient::common::{
         TransientOptions, TransientSolver, Triplets, assemble_g, assemble_r, find_pin_nodes,
     },
-    types::{Vec3, vec3_to_3vec},
+    types::{Vec3, split3_mut, vec3_to_3vec},
 };
 
 struct KktJacobiPreconditioner<'a> {
@@ -114,6 +115,12 @@ pub fn solve(
     let mut rhs = Col::<f64>::zeros(size);
     let mut j_prev = Mat::<f64>::zeros(n_elem, 3);
     let mut xprev = Col::<f64>::zeros(n);
+    let (mut a_self, mut h_self): (Vec<f64>, Vec<f64>) = (vec![0.0; 3*n_elem], vec![0.0; 3*n_elem]);
+    let (tx, ty, tz) = vec3_to_3vec(mesh.centroids());
+
+    // TODO: refactor such that storing a separate vector here is unecessary (new
+    // memory layout)
+    let mut j_step: Vec<Vec3> = vec![Vec3::default(); n_elem];
 
     // Initial conditions at time = 0.0
     for e in 0..n_elem {
@@ -163,11 +170,38 @@ pub fn solve(
             for e in 0..n_elem {
                 let j_kp1 = x[c * n_elem + e];
                 j[[t, e, c]] = j_kp1;
+                j_step[e][c] = j_kp1;
                 j_prev[(e, c)] = j_kp1;
             }
         }
 
-        // TODO: compute self a/b fields and store
+        // Compute self fields
+        a_field(
+            &mesh.nodes,
+            &mesh.connectivity,
+            SourceVectors::CurrentDensity(&j_step),
+            (&tx, &ty, &tz),
+            split3_mut(&mut a_self),
+            IntegrationMethod::Element,
+            options.octree_settings.n_threads_requested,
+        );
+
+        h_field(
+            &mesh.nodes,
+            &mesh.connectivity,
+            SourceVectors::CurrentDensity(&j_step),
+            (&tx, &ty, &tz),
+            split3_mut(&mut h_self),
+            IntegrationMethod::Element,
+            options.octree_settings.n_threads_requested,
+        );
+
+        for c in 0..3 {
+            for e in 0..n_elem {
+                a[[t, e, c]] = a_self[c * n_elem + e] + a_ext[[t, e, c]];
+                b[[t, e, c]] = MU0 * h_self[c * n_elem + e] + b_ext[[t, e, c]];
+            }
+        }
     }
 
     (time, j, a, b)
