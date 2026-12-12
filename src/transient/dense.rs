@@ -115,7 +115,8 @@ pub fn solve(
     let mut rhs = Col::<f64>::zeros(size);
     let mut j_prev = Mat::<f64>::zeros(n_elem, 3);
     let mut xprev = Col::<f64>::zeros(n);
-    let (mut a_self, mut h_self): (Vec<f64>, Vec<f64>) = (vec![0.0; 3*n_elem], vec![0.0; 3*n_elem]);
+    let (mut a_self, mut h_self): (Vec<f64>, Vec<f64>) =
+        (vec![0.0; 3 * n_elem], vec![0.0; 3 * n_elem]);
     let (tx, ty, tz) = vec3_to_3vec(mesh.centroids());
 
     // TODO: refactor such that storing a separate vector here is unecessary (new
@@ -150,6 +151,7 @@ pub fn solve(
             TransientSolver::DenseDirect => lu.as_ref().unwrap().solve(&rhs),
             TransientSolver::DenseIterative => {
                 let mut x = vec![0.0; n];
+                // TOOD: change to projected PCG just like the barnes-hut solver
                 gmres.solve(
                     &mut ws,
                     &A,
@@ -202,6 +204,9 @@ pub fn solve(
                 b[[t, e, c]] = MU0 * h_self[c * n_elem + e] + b_ext[[t, e, c]];
             }
         }
+
+        a_self.fill(0.0);
+        h_self.fill(0.0);
     }
 
     (time, j, a, b)

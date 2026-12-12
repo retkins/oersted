@@ -6,9 +6,10 @@ with a cross field.
 import oersted
 import numpy as np
 import matplotlib.pyplot as plt
+from time import perf_counter
 
 
-def test_transient():
+def check_transient(method: oersted.solver.TransientMethod):
     cross_field = np.array([1.0, 0.0, 0.0])  # (T)
 
     # Make a torus
@@ -63,7 +64,10 @@ def test_transient():
     fig.savefig("docs/figs/driving-coil-current.svg")
 
     # Solve
-    results = oersted.transient_solve(torus, [rho], [0], nt, t_end, a_ext, b_ext)
+    settings = oersted.solver.SolverSettings(transient_method=method, verbose=True)
+    results = oersted.transient_solve(
+        torus, [rho], [0], nt, t_end, a_ext, b_ext, settings=settings
+    )
 
     # Compute results
 
@@ -122,5 +126,18 @@ def test_transient():
     fig.savefig("docs/figs/torus_torque.svg")
 
 
+def test_transient():
+    check_transient("dense-direct")
+    check_transient("octree")
+
+
 if __name__ == "__main__":
-    test_transient()
+    # test_transient("dense-iterative")
+    start = perf_counter()
+    check_transient("dense-direct")
+    time_dense = perf_counter() - start
+    start = perf_counter()
+    check_transient("octree")
+    time_octree = perf_counter() - start
+    speedup = time_dense / time_octree
+    print(f"Dense/BH times: {time_dense:.3f}/{time_octree:.3f} sec ({speedup:.3f}x)")

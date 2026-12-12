@@ -27,7 +27,7 @@ use crate::{
 };
 use faer::diag::Diag;
 use ndarray::{Array1, Array3};
-use std::{assert_eq, cell::RefCell, f64::consts::PI, thread};
+use std::{cell::RefCell, f64::consts::PI, thread};
 
 /// Rotate a position vector around the z-axis by a specified angle
 fn rotate(v: &Vec3, angle: f64) -> Vec3 {
@@ -430,7 +430,12 @@ pub fn solve(
         projector.project(&mut j0);
 
         match pcg.solve(&mut ws, &operator, &preconditioner, &j0, &f, &mut j_new) {
-            KrylovResult::Converged(..) | KrylovResult::ZeroRhs => {}
+            KrylovResult::Converged(i, r) => {
+                if options.verbose {
+                    println!("Timestep {t} converged in {i} iterations with residual: {r:.6e}");
+                }
+            }
+            KrylovResult::ZeroRhs => {}
             other => panic!("Timestep {t}: {other}"),
         }
 
