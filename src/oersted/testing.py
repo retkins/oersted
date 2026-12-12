@@ -151,7 +151,7 @@ def make_helmholtz(
 
     """
 
-    ring_mesh: Mesh = Mesh.from_step(filename, size, 1e3, scale)
+    ring_mesh: Mesh = Mesh.from_step(filename, size, 1)
 
     # The current mesh is centered on the xy plane and is only one circular ring
     # Split the single ring into two rings and assign current densities to the elements

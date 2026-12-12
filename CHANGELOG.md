@@ -143,3 +143,14 @@ method (3x faster than simple batch traversal)
 * Added `Coil` and `CoilSet` to the Rust library, for calculating fields from 
 axisymmetric coils with rectangular cross sections, and vertical/radial forces
 acting on `Coil` objects within a `CoilSet
+
+### [#38](https://github.com/retkins/oersted/pull/38)
+* Added a preconditioned conjugate gradient solver as a stepping stone for GMRES
+* Added a preconditioned GMRES solver, but without a good preconditioner this is much
+less effective than the dense solver (for small) problems; iteration counts nearly 500
+per step. 
+* Added transient solver settings to `SolverSettings`
+* Added a function that pins (grounds) nodes based on the union-find over the mesh 
+(now handles 'islands' properly)
+* Added a function that finds matching nodes on the cyclic faces to generate tie 
+constaints

@@ -8,6 +8,7 @@ use std::collections::HashMap;
 const INV_MU0: f64 = 1.0 / MU0;
 const ONE_SIXTH: f64 = 1.0 / 6.0;
 
+#[derive(Clone)]
 pub struct Mesh {
     pub nodes: Vec<Vec3>,
     pub connectivity: Vec<[u32; 4]>,
@@ -161,6 +162,11 @@ pub fn volumes(nodes: &[Vec3], connectivity: &[[u32; 4]], out: &mut [f64]) {
 
         out[i] = volume(&elem_nodes);
     }
+
+    assert!(
+        out.iter().all(|v| *v > 0.0),
+        "Element volume was not greater than zero."
+    );
 }
 
 /// Determine which faces in a mesh are on the surface

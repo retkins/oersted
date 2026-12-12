@@ -32,7 +32,9 @@ def test_transient():
     )
 
     # mesh = torus.append(ring)
-    # oersted.mesh.plot_mesh(mesh, transparency=True, filename="docs/figs/torus_mesh.svg")
+    # oersted.mesh.plot_mesh(
+    #   mesh, transparency=True, filename="docs/figs/torus_mesh.svg"
+    # )
 
     # Time properties
     nt = 50
@@ -61,7 +63,7 @@ def test_transient():
     fig.savefig("docs/figs/driving-coil-current.svg")
 
     # Solve
-    results = oersted.transient_solve(torus, rho, nt, t_end, a_ext, b_ext)
+    results = oersted.transient_solve(torus, [rho], [0], nt, t_end, a_ext, b_ext)
 
     # Compute results
 
@@ -103,8 +105,12 @@ def test_transient():
     m_z = current * np.pi * major_radius**2
     torque_analytic = m_z * cross_field[0]
 
-    avg_error = np.average((torque[:, 1] - torque_analytic) / (torque_analytic + 1e-6))
-    print(f"Avg error: {avg_error:.3f}")
+    err = np.max(np.abs(torque[:, 1] - torque_analytic)) / np.max(
+        np.abs(torque_analytic)
+    )
+
+    # The thin-wall approximation limits the achievable error
+    assert err < 3e-2
 
     fig, ax = plt.subplots()
     ax.plot(time, torque[:, 1], label="oersted")
@@ -114,8 +120,6 @@ def test_transient():
     ax.set_ylabel("Torque on Torus (N*m)")
     ax.set_title("Torque on Torus During Transient Coil Event")
     fig.savefig("docs/figs/torus_torque.svg")
-
-    assert avg_error < 0.01
 
 
 if __name__ == "__main__":
