@@ -15,7 +15,7 @@ import oersted
 import numpy as np
 
 
-def test_mag_ellipsoid(min_size: float = 0.15, max_size: float = 0.15):
+def test_mag_ellipsoid(min_size: float = 0.15e-3, max_size: float = 0.15e-3):
     settings = oersted.SolverSettings(method="direct")
     # Mesh the part
     mesh: Mesh = oersted.mesh_step("tests/data/ellipsoid.stp", min_size, max_size)

@@ -2,35 +2,60 @@
 //!
 //! This solve forms a fully dense interaction matrix and therefore should only be used
 //! for relatively small systems (<10k elements)
-//!
-#![allow(unused)]
 
 use faer::{
-    Col, Scale,
+    Col, MatRef, Scale,
     diag::Diag,
     linalg::solvers::{PartialPivLu, Solve},
     mat::Mat,
-    sparse::SparseColMat,
 };
 use ndarray::{Array1, Array3};
 
 use crate::{
-    biotsavart::{IntegrationMethod, Kernel, SourceVectors, a_field},
+    MU0,
+    biotsavart::{IntegrationMethod, SourceVectors, a_field, h_field},
+    krylov::{GmresSolver, KrylovSolver, MatrixOperator, Preconditioner, Workspace},
     mesh::Mesh,
-    types::{Vec3, vec3_to_3vec},
+    transient::common::{
+        TransientOptions, TransientSolver, Triplets, assemble_g, assemble_r, find_pin_nodes,
+    },
+    types::{Vec3, split3_mut, vec3_to_3vec},
 };
 
-type Triplets = Vec<(usize, usize, f64)>;
+struct KktJacobiPreconditioner<'a> {
+    k: MatRef<'a, f64>,
+    n_el: usize,
+}
+
+impl Preconditioner for KktJacobiPreconditioner<'_> {
+    fn apply(&self, x: &[f64], out: &mut [f64]) {
+        for i in 0..(3 * self.n_el) {
+            out[i] = x[i] / self.k[(i, i)];
+        }
+        // The lower block has 0's in it, so the traditional Jacobi preconditioner
+        // would produce NaN's, so just put ones in these indices
+        out[3 * self.n_el..self.len()].copy_from_slice(&x[3 * self.n_el..self.len()]);
+    }
+    fn len(&self) -> usize {
+        self.k.nrows()
+    }
+}
 
 /// Solve a transient problem
 pub fn solve(
     mesh: &Mesh,
-    rho: f64,
+    (rho_values, rho_indices): (&[f64], &[usize]),
     nt: usize,
     tmax: f64,
     a_ext: &Array3<f64>,
     b_ext: &Array3<f64>,
+    options: TransientOptions,
 ) -> (Array1<f64>, Array3<f64>, Array3<f64>, Array3<f64>) {
+    match options.solver {
+        TransientSolver::DenseDirect => println!("Using Direct Solver"),
+        TransientSolver::DenseIterative => println!("Using Iterative Solver"),
+        _ => panic!("Error! Incorrect solver options selected!"),
+    }
     let n_elem: usize = mesh.n_elems();
     let size = 3 * n_elem + mesh.n_nodes();
     let vols = mesh.volumes();
@@ -48,21 +73,55 @@ pub fn solve(
 
     // Assembly
     println!("Assembling matrices");
-    let r = assemble_r(rho, mesh);
-    let g: Triplets = assemble_g(mesh);
-    let (m, asym_m) = assemble_m(mesh);
-    let grounded: Vec<usize> = ground_nodes(mesh);
+    let r = assemble_r(mesh, rho_values, rho_indices);
+    let grounded: Vec<usize> = find_pin_nodes(&mesh.connectivity, mesh.n_nodes(), options.verbose);
+    let node_map: Vec<usize> = (0..mesh.n_nodes()).collect();
+    let g: Triplets = assemble_g(mesh, &node_map, mesh.n_nodes(), &grounded);
+    let (m, _) = assemble_m(mesh);
+
     let k = assemble_kkt(mesh, &m, &g, &r, dt, &grounded);
 
-    // Factorize the KKT system
-    println!("Factorizing KKT system");
-    let lu: PartialPivLu<f64> = k.partial_piv_lu();
+    // Solution
+    let mut lu: Option<PartialPivLu<f64>> = None;
+    let n: usize = k.nrows();
+    let gmres = GmresSolver {
+        max_iterations: 1000,
+        rtol: 1e-8,
+        restarts: 100,
+    };
+    let mut ws: Workspace = Workspace::new(0);
+
+    #[allow(non_snake_case)]
+    let A: MatrixOperator = MatrixOperator { a: k.as_ref() };
+    #[allow(non_snake_case)]
+    let M = KktJacobiPreconditioner {
+        k: k.as_ref(),
+        n_el: n_elem,
+    };
+
+    match options.solver {
+        TransientSolver::DenseDirect => {
+            println!("Factorizing KKT system");
+            lu = Some(k.partial_piv_lu());
+        }
+        TransientSolver::DenseIterative => {
+            ws.reset(n, gmres.max_iterations);
+        }
+        _ => {}
+    };
 
     // Buffers reused at every step: rhs, J^k, (M/dt)*J^k
     // These are stored component-major: i.e. all x's, all y's, then all z's
     let mut rhs = Col::<f64>::zeros(size);
     let mut j_prev = Mat::<f64>::zeros(n_elem, 3);
-    let mut mj = Mat::<f64>::zeros(n_elem, 3);
+    let mut xprev = Col::<f64>::zeros(n);
+    let (mut a_self, mut h_self): (Vec<f64>, Vec<f64>) =
+        (vec![0.0; 3 * n_elem], vec![0.0; 3 * n_elem]);
+    let (tx, ty, tz) = vec3_to_3vec(mesh.centroids());
+
+    // TODO: refactor such that storing a separate vector here is unecessary (new
+    // memory layout)
+    let mut j_step: Vec<Vec3> = vec![Vec3::default(); n_elem];
 
     // Initial conditions at time = 0.0
     for e in 0..n_elem {
@@ -78,7 +137,7 @@ pub fn solve(
 
         // Compute the rhs of the system
         // Momentum block: (M/dt)*J^k - V_e * da_ext/dt
-        mj = m.as_ref() * j_prev.as_ref();
+        let mj = m.as_ref() * j_prev.as_ref();
 
         for c in 0..3 {
             for e in 0..n_elem {
@@ -88,56 +147,69 @@ pub fn solve(
         }
 
         // Solve the system
-        let x = lu.solve(&rhs);
+        let x = match options.solver {
+            TransientSolver::DenseDirect => lu.as_ref().unwrap().solve(&rhs),
+            TransientSolver::DenseIterative => {
+                let mut x = vec![0.0; n];
+                // TOOD: change to projected PCG just like the barnes-hut solver
+                gmres.solve(
+                    &mut ws,
+                    &A,
+                    &M,
+                    xprev.try_as_col_major().unwrap().as_slice(),
+                    rhs.try_as_col_major().unwrap().as_slice(),
+                    &mut x,
+                );
+                Col::from_fn(n, |i| x[i])
+            }
+            _ => panic!("Error! Wrong solver selected."),
+        };
+
+        xprev.copy_from(&x);
 
         // Store J from this time step
         for c in 0..3 {
             for e in 0..n_elem {
                 let j_kp1 = x[c * n_elem + e];
                 j[[t, e, c]] = j_kp1;
+                j_step[e][c] = j_kp1;
                 j_prev[(e, c)] = j_kp1;
             }
         }
 
-        // TODO: compute self a/b fields and store
+        // Compute self fields
+        a_field(
+            &mesh.nodes,
+            &mesh.connectivity,
+            SourceVectors::CurrentDensity(&j_step),
+            (&tx, &ty, &tz),
+            split3_mut(&mut a_self),
+            IntegrationMethod::Element,
+            options.octree_settings.n_threads_requested,
+        );
+
+        h_field(
+            &mesh.nodes,
+            &mesh.connectivity,
+            SourceVectors::CurrentDensity(&j_step),
+            (&tx, &ty, &tz),
+            split3_mut(&mut h_self),
+            IntegrationMethod::Element,
+            options.octree_settings.n_threads_requested,
+        );
+
+        for c in 0..3 {
+            for e in 0..n_elem {
+                a[[t, e, c]] = a_self[c * n_elem + e] + a_ext[[t, e, c]];
+                b[[t, e, c]] = MU0 * h_self[c * n_elem + e] + b_ext[[t, e, c]];
+            }
+        }
+
+        a_self.fill(0.0);
+        h_self.fill(0.0);
     }
 
     (time, j, a, b)
-}
-
-// Assemble the constraint-gradient matrix G
-//
-// This matrix is 3*num_elems x num_nodes. The first num_elems rows are for the
-// x-dof, second num_elems (second third) rows are for y-dof, etc.
-//
-// To save on memory, G is saved as COO triplets (sparse) and never formed into its own
-// array. Instead, it is scattered into the KKT system directly.
-fn assemble_g(mesh: &Mesh) -> Triplets {
-    // let mut g = Mat::<f64>::zeros(3*mesh.n_elems(), mesh.n_nodes());
-    let mut triplets: Triplets = Vec::with_capacity(12 * mesh.n_elems());
-
-    for e in 0..mesh.n_elems() {
-        let vg_e: [Vec3; 4] = mesh.hat_gradients(e);
-
-        for ni in 0..4usize {
-            let n: usize = mesh.connectivity[e][ni] as usize;
-            for k in 0..3usize {
-                triplets.push((mesh.n_elems() * k + e, n, vg_e[ni][k]));
-            }
-        }
-    }
-    triplets
-}
-
-// Assemble the resistance diagonal matrix R
-//
-// This matrix has length `n_elems`, each of which are rho*vol[e]
-fn assemble_r(rho: f64, mesh: &Mesh) -> Diag<f64> {
-    let mut r = Diag::zeros(mesh.n_elems());
-    for i in 0..mesh.n_elems() {
-        r[i] = rho * mesh.volumes[i];
-    }
-    r
 }
 
 // Assemble the inductance matrix M
@@ -182,15 +254,6 @@ fn assemble_m(mesh: &Mesh) -> (Mat<f64>, f64) {
     let asym: f64 = (&m - m.transpose()).norm_l2() / m.norm_l2();
 
     (0.5 * (&m + m.transpose()), asym)
-}
-
-// Ground nodes by identifying separated bodies and returning one node index per body
-//
-// TODO: this version assumes the mesh represents a single body and therefore just
-// grounds the first node
-fn ground_nodes(mesh: &Mesh) -> Vec<usize> {
-    let grounded: Vec<usize> = vec![0; 1];
-    grounded
 }
 
 // Assemble the KKT system as a dense square matrix

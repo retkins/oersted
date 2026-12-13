@@ -325,6 +325,30 @@ pub fn vec3_to_3vec(flat: &[Vec3]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     (x, y, z)
 }
 
+/// Split a flat, contiguous output buffer into three by coordinates
+pub fn split3<'a>(out: &'a [f64]) -> (&'a [f64], &'a [f64], &'a [f64]) {
+    assert!(
+        out.len() % 3 == 0,
+        "Supplied output buffer has length not divisible by 3."
+    );
+    let n = out.len() / 3;
+    let (out_x, out_yz) = out.split_at(n);
+    let (out_y, out_z) = out_yz.split_at(n);
+    (out_x, out_y, out_z)
+}
+
+/// Split a mutable flat, contiguous output buffer into three by coordinates
+pub fn split3_mut<'a>(out: &'a mut [f64]) -> (&'a mut [f64], &'a mut [f64], &'a mut [f64]) {
+    assert!(
+        out.len() % 3 == 0,
+        "Supplied output buffer has length not divisible by 3."
+    );
+    let n = out.len() / 3;
+    let (out_x, out_yz) = out.split_at_mut(n);
+    let (out_y, out_z) = out_yz.split_at_mut(n);
+    (out_x, out_y, out_z)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

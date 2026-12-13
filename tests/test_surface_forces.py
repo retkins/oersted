@@ -3,7 +3,7 @@ import oersted
 from oersted import Mesh
 
 # Test parameters
-mesh_size: float = 15.0  # mm
+mesh_size: float = 15e-3  # m
 b_ext_mag: float = 5.0  # T
 mu_r: float = 1.5
 settings = oersted.SolverSettings(method="direct")

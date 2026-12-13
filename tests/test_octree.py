@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt
 # Problem parameters
 thetas = np.linspace(0.05, 0.5, 10)
 max_leaf_size = 16
-mesh_size: float = 15.0  # (m)
+mesh_size: float = 15.0e-3  # (m)
 jmag: float = 1e8  # (A/m^2)
 MAX_ERR_PCT: float = 5e-3
 iterations: int = 5

@@ -29,6 +29,7 @@ pub mod biotsavart;
 pub mod coil;
 pub mod errors;
 pub mod io;
+pub mod krylov;
 pub mod magnetization;
 pub mod math;
 pub mod mesh;

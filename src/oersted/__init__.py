@@ -30,7 +30,7 @@ from .results import (
 
 from ._oersted import atan2
 
-from .transient import transient_solve, TransientResults
+from .transient import CyclicSymmetry, transient_solve, TransientResults
 
 __all__ = [
     # Constants and material properties
@@ -71,6 +71,7 @@ __all__ = [
     # Math
     "atan2",
     # Transient eddy current solver
+    "CyclicSymmetry",
     "transient_solve",
     "TransientResults",
 ]
