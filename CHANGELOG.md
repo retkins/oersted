@@ -128,12 +128,14 @@ for direct solves, and unified the function signatures
 * Combined all solver settings into a `SolverSettings` class 
 * Unified all Python bindings for field calcs to `a_field()`, `h_field()`, and `b_field()`
 
-### [#26](https://github.com/retkins/oersted/pull/33)
+### [#33](https://github.com/retkins/oersted/pull/33)
 * Added comprehensive octree benchmarks
 * Replaced 'batch' octree traversal with interaction lists using a sparse storage
 method (3x faster than simple batch traversal)
 * Enable monopole/dipole expansions to be selected by the user
 * Various bugfixes and corrections of minor errors
+
+## v0.5.0
 
 ### [#34](https://github.com/retkins/oersted/pull/34)
 * Added a time-domain eddy current solver using a dense inductance matrix and direct solver
@@ -147,10 +149,16 @@ acting on `Coil` objects within a `CoilSet
 ### [#38](https://github.com/retkins/oersted/pull/38)
 * Added a preconditioned conjugate gradient solver as a stepping stone for GMRES
 * Added a preconditioned GMRES solver, but without a good preconditioner this is much
-less effective than the dense solver (for small) problems; iteration counts nearly 500
+less effective than the dense direct solver (for small) problems; iteration counts nearly 500
 per step. 
 * Added transient solver settings to `SolverSettings`
 * Added a function that pins (grounds) nodes based on the union-find over the mesh 
 (now handles 'islands' properly)
 * Added a function that finds matching nodes on the cyclic faces to generate tie 
 constaints
+* Updated Python meshing functions to properly handle STEP file units in gmsh
+* Completed the projected preconditioned conjugate gradient solver for Barnes-Hut
+accelerated transient eddy current solves on cyclic and full symmetry models
+* Added ability to specify multiple materials in a mesh and to append meshes to each 
+other while keeping track of the materials in each element region
+* Added a function to compute net torque acting on a mesh 
