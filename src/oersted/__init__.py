@@ -74,6 +74,6 @@ __all__ = [
     "transient_solve",
     "TransientResults",
     # Axisymmetric coils
-    "Coil", 
-    "CoilSet"
+    "Coil",
+    "CoilSet",
 ]
