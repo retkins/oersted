@@ -1,0 +1,202 @@
+"""Python bindings for Coil's"""
+
+from __future__ import annotations
+from collections.abc import Sequence
+
+from .materials import MU0
+
+from numpy import float64, ascontiguousarray
+from numpy.typing import NDArray
+
+from ._oersted import coilset_fields, coilset_forces
+
+
+class Coil:
+    """An axisymmetric current-carrying coil with rectangular cross-section,
+    oriented along the z-axis"""
+
+    def __init__(self, r_center: float, z_center: float, width: float, height: float):
+        self.r_center: float = r_center
+        self.z_center: float = z_center
+        self.width: float = width
+        self.height: float = height
+
+    def to_coilset(self, gl_order: int = 8) -> CoilSet:
+        """Promote to a CoilSet"""
+        return CoilSet(
+            [self.r_center],
+            [self.z_center],
+            [self.width],
+            [self.height],
+            gl_order=gl_order,
+        )
+
+    def a_field(
+        self, current: float, targets: NDArray[float64], n_threads: int = 0
+    ) -> NDArray[float64]:
+        """Compute the magnetic vector potential at a series of target points, given
+        the total current (amp-turns) in the coil.
+
+        Returns:
+            (T-m) (N,3) array of vector potential (Ax, Ay, Az) at each target point
+        """
+
+        return self.to_coilset().a_field([current], targets, n_threads=n_threads)
+
+    def h_field(
+        self, current: float, targets: NDArray[float64], n_threads: int = 0
+    ) -> NDArray[float64]:
+        """Compute the magnetic field strength at a series of target points, given
+        the total current (amp-turns) in the coil.
+
+        Returns:
+            (A/m) (N,3) array of magnetic field strength (Hx, Hy, Hz) at each target
+        """
+
+        return self.to_coilset().h_field([current], targets, n_threads=n_threads)
+
+    def b_field(
+        self, current: float, targets: NDArray[float64], n_threads: int = 0
+    ) -> NDArray[float64]:
+        """Compute the magnetic flux density at a series of target points, given
+        the total current (amp-turns) in the coil. This function assumes that the target
+        is a non-magnetic material (mu_r = 1).
+
+        Returns:
+            (T) (N,3) array of magnetic flux density (Bx, By, Bz) at each target point
+        """
+
+        return MU0 * self.h_field(current, targets, n_threads=n_threads)
+
+
+class CoilSet:
+    """A sequence of Coil's"""
+
+    def __init__(
+        self,
+        r_centers: Sequence[float] | NDArray[float64],
+        z_centers: Sequence[float] | NDArray[float64],
+        widths: Sequence[float] | NDArray[float64],
+        heights: Sequence[float] | NDArray[float64],
+        gl_order: int = 8,
+    ):
+        self.r_centers = ascontiguousarray(r_centers, dtype=float64)
+        self.z_centers = ascontiguousarray(z_centers, dtype=float64)
+        self.widths = ascontiguousarray(widths, dtype=float64)
+        self.heights = ascontiguousarray(heights, dtype=float64)
+        self.gl_order = gl_order
+
+        assert self.r_centers.ndim == 1
+        assert self.r_centers.shape == self.z_centers.shape
+        assert self.r_centers.shape == self.widths.shape
+        assert self.r_centers.shape == self.heights.shape
+
+    @classmethod
+    def from_coils(cls, coils: list[Coil], gl_order: int = 8) -> CoilSet:
+
+        return cls(
+            [c.r_center for c in coils],
+            [c.z_center for c in coils],
+            [c.width for c in coils],
+            [c.height for c in coils],
+            gl_order=gl_order,
+        )
+
+    def num_coils(self) -> int:
+        """Return the number of coils in the coil set"""
+        return len(self.r_centers)
+
+    def a_field(
+        self,
+        currents: Sequence[float] | NDArray[float64],
+        targets: NDArray[float64],
+        n_threads: int = 0,
+    ) -> NDArray[float64]:
+        """Compute the magnetic vector potential at a series of target points, given
+        the total current (amp-turns) in each coil.
+
+        Returns:
+            (T-m) (N,3) array of vector potential (Ax, Ay, Az) at each target point
+        """
+
+        currents = ascontiguousarray(currents, dtype=float64)
+        assert currents.ndim == 1
+        assert len(currents) == self.num_coils()
+
+        return coilset_fields(
+            self.r_centers,
+            self.z_centers,
+            self.widths,
+            self.heights,
+            currents,
+            targets,
+            "a",
+            self.gl_order,
+            n_threads,
+        )
+
+    def h_field(
+        self,
+        currents: Sequence[float] | NDArray[float64],
+        targets: NDArray[float64],
+        n_threads: int = 0,
+    ) -> NDArray[float64]:
+        """Compute the magnetic field strength at a series of target points, given
+        the total current (amp-turns) in each coil.
+
+        Returns:
+            (A/m) (N,3) array of magnetic field strength (Hx, Hy, Hz) at each target
+        """
+
+        currents = ascontiguousarray(currents, dtype=float64)
+        assert currents.ndim == 1
+        assert len(currents) == self.num_coils()
+
+        return coilset_fields(
+            self.r_centers,
+            self.z_centers,
+            self.widths,
+            self.heights,
+            currents,
+            targets,
+            "h",
+            self.gl_order,
+            n_threads,
+        )
+
+    def b_field(
+        self,
+        currents: Sequence[float] | NDArray[float64],
+        targets: NDArray[float64],
+        n_threads: int = 0,
+    ) -> NDArray[float64]:
+        """Compute the magnetic flux density at a series of target points, given
+        the total current (amp-turns) in each coil. This function assumes that
+        the target is a non-magnetic material (mu_r = 1).
+
+        Returns:
+            (T) (N,3) array of magnetic flux density (Bx, By, Bz) at each target point
+        """
+
+        return MU0 * self.h_field(currents, targets, n_threads=n_threads)
+
+    def forces(self, currents: Sequence[float] | NDArray[float64]) -> NDArray[float64]:
+        """Compute the R,Z total forces acting on each coil in the set.
+
+        Returns:
+            (N) (num_coils, 2) Total integrated radial and vertical force (Fr, Fz)
+            acting on each coil
+        """
+
+        currents = ascontiguousarray(currents, dtype=float64)
+        assert currents.ndim == 1
+        assert len(currents) == self.num_coils()
+
+        return coilset_forces(
+            self.r_centers,
+            self.z_centers,
+            self.widths,
+            self.heights,
+            currents,
+            self.gl_order,
+        )
