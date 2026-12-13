@@ -110,3 +110,24 @@ def transient_solve(
     cyclic_atol_dist: float,
     cyclic_atol_angle: float,
 ) -> tuple[NDArray[float64], NDArray[float64], NDArray[float64], NDArray[float64]]: ...
+
+# Coils
+def coilset_fields(
+    r_centers: NDArray[float64],
+    z_centers: NDArray[float64],
+    widths: NDArray[float64],
+    heights: NDArray[float64],
+    currents: NDArray[float64],
+    targets: NDArray[float64],
+    field: str,
+    gl_order: int,
+    n_threads_requested: int,
+) -> NDArray[float64]: ...
+def coilset_forces(
+    r_centers: NDArray[float64],
+    z_centers: NDArray[float64],
+    widths: NDArray[float64],
+    heights: NDArray[float64],
+    currents: NDArray[float64],
+    gl_order: int,
+) -> NDArray[float64]: ...
