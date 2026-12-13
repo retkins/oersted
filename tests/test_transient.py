@@ -132,8 +132,11 @@ def compute_dense_direct() -> tuple[float, NDArray[float64]]:
     elapsed = perf_counter() - start
 
     # Torque about centroid of torus, which is the origin
-    f = np.cross(results.j, cross_field) * torus.volumes[None, :, None]
-    torque = np.sum(np.cross(torus.centroids[None, :, :], f), axis=1)
+    # f = np.cross(results.j, cross_field) * torus.volumes[None, :, None]
+    # torque = np.sum(np.cross(torus.centroids[None, :, :], f), axis=1)
+    torque = oersted.results.torque(
+        torus, results.j, cross_field * np.ones_like(results.j)
+    )
 
     return elapsed, torque
 
@@ -152,8 +155,9 @@ def compute_dense_iterative() -> tuple[float, NDArray[float64]]:
     elapsed = perf_counter() - start
 
     # Torque about centroid of torus, which is the origin
-    f = np.cross(results.j, cross_field) * torus.volumes[None, :, None]
-    torque = np.sum(np.cross(torus.centroids[None, :, :], f), axis=1)
+    torque = oersted.results.torque(
+        torus, results.j, cross_field * np.ones_like(results.j)
+    )
 
     return elapsed, torque
 
@@ -171,9 +175,10 @@ def compute_octree() -> tuple[float, NDArray[float64]]:
     )
     elapsed = perf_counter() - start
 
-    # Torque about centroid of torus, which is the origin
-    f = np.cross(results.j, cross_field) * torus.volumes[None, :, None]
-    torque = np.sum(np.cross(torus.centroids[None, :, :], f), axis=1)
+    # Torque about origin
+    torque = oersted.results.torque(
+        torus, results.j, cross_field * np.ones_like(results.j)
+    )
 
     return elapsed, torque
 

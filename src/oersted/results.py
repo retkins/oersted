@@ -2,7 +2,7 @@
 
 from .mesh import SurfaceMesh, Mesh
 from numpy.typing import NDArray
-from numpy import float64, newaxis, ascontiguousarray, cross, sum
+from numpy import float64, newaxis, ascontiguousarray, cross, sum, zeros
 from ._oersted import mesh_surface_forces, mesh_kelvin_force_density
 
 
@@ -159,28 +159,29 @@ def torque(
 ) -> NDArray[float64]:
     """Compute the total torque acting on a mesh
 
+    This function can be used for time-series data, i.e. indexed like j[t,e,c]
+
     Args:
-        j_density: (A/m^2) an (N,3) array containing the current density vector
+        j_density: (A/m^2) an (...,N,3) array containing the current density vector
             at every element
-        b_field: (T) an (N,3) array containing the magnetic flux density vector
+        b_field: (T) an (...,N,3) array containing the magnetic flux density vector
             at every element
         centroid: (m) a 3-length vector of the point about which the torque
-            should be computed. If `None`, the centroid of the mesh will be
-            used.
+            should be computed. Defaults to the origin.
 
     Returns:
         (N-m) (Tx, Ty, Tz) net torque acting on the mesh
     """
 
     assert j_density.shape == b_field.shape
-    assert j_density.shape[1] == 3
+    assert j_density.shape[-2:] == (mesh.num_elems, 3)
 
-    if centroid is not None:
-        assert centroid.shape == (3,)
-    else:
-        centroid = mesh.centroids * mesh.volumes[:, newaxis] / sum(mesh.volumes)
+    if centroid is None:
+        centroid = zeros(3)
 
-    f = lorentz_forces(mesh, j_density, b_field, total=False)
+    assert centroid.shape == (3,)
+
+    f = cross(j_density, b_field) * mesh.volumes[:, newaxis]
     t = cross(mesh.centroids - centroid, f)
 
-    return sum(t, axis=0)
+    return sum(t, axis=-2)
