@@ -149,3 +149,38 @@ def lorentz_force_density(
     jxb: NDArray[float64] = cross(j_density, b_field).astype(float64)
 
     return jxb
+
+
+def torque(
+    mesh: Mesh,
+    j_density: NDArray[float64],
+    b_field: NDArray[float64],
+    centroid: NDArray[float64] | None = None,
+) -> NDArray[float64]:
+    """Compute the total torque acting on a mesh
+
+    Args:
+        j_density: (A/m^2) an (N,3) array containing the current density vector
+            at every element
+        b_field: (T) an (N,3) array containing the magnetic flux density vector
+            at every element
+        centroid: (m) a 3-length vector of the point about which the torque
+            should be computed. If `None`, the centroid of the mesh will be
+            used.
+
+    Returns:
+        (N-m) (Tx, Ty, Tz) net torque acting on the mesh
+    """
+
+    assert j_density.shape == b_field.shape
+    assert j_density.shape[1] == 3
+
+    if centroid is not None:
+        assert centroid.shape == (3,)
+    else:
+        centroid = mesh.centroids * mesh.volumes[:, newaxis] / sum(mesh.volumes)
+
+    f = lorentz_forces(mesh, j_density, b_field, total=False)
+    t = cross(mesh.centroids - centroid, f)
+
+    return sum(t, axis=0)
