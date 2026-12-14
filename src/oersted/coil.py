@@ -15,20 +15,28 @@ class Coil:
     """An axisymmetric current-carrying coil with rectangular cross-section,
     oriented along the z-axis"""
 
-    def __init__(self, r_center: float, z_center: float, width: float, height: float):
+    def __init__(
+        self,
+        r_center: float,
+        z_center: float,
+        width: float,
+        height: float,
+        gl_order: int = 8,
+    ):
         self.r_center: float = r_center
         self.z_center: float = z_center
         self.width: float = width
         self.height: float = height
+        self.gl_order: int = gl_order
 
-    def to_coilset(self, gl_order: int = 8) -> CoilSet:
+    def to_coilset(self) -> CoilSet:
         """Promote to a CoilSet"""
         return CoilSet(
             [self.r_center],
             [self.z_center],
             [self.width],
             [self.height],
-            gl_order=gl_order,
+            gl_order=self.gl_order,
         )
 
     def a_field(
