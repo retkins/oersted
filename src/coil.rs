@@ -213,7 +213,7 @@ impl CoilSet {
             for (rc, zc, hrc, hzc) in chunks {
                 s.spawn(move || {
                     for (i, coil) in self.coils.iter().enumerate() {
-                        coil.h_field(
+                        coil.h_field_self(
                             currents[i],
                             &self.gl_nodes,
                             &self.gl_weights,
