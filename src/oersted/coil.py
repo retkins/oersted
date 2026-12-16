@@ -9,6 +9,7 @@ from numpy import float64, ascontiguousarray
 from numpy.typing import NDArray
 
 from ._oersted import coilset_fields, coilset_forces
+from ._validation import check_shape
 
 
 class Coil:
@@ -23,6 +24,16 @@ class Coil:
         height: float,
         gl_order: int = 8,
     ):
+        if not (width > 0.0):
+            raise ValueError(f"Width must be greater than 0.0, got {width}")
+        if not (height > 0.0):
+            raise ValueError(f"Height must be greater than 0.0, got {height}")
+
+        if not (gl_order > 1):
+            raise ValueError(
+                f"GL quadrature order must be greater than 1, got {gl_order}"
+            )
+
         self.r_center: float = r_center
         self.z_center: float = z_center
         self.width: float = width
@@ -88,16 +99,25 @@ class CoilSet:
         heights: Sequence[float] | NDArray[float64],
         gl_order: int = 8,
     ):
-        self.r_centers = ascontiguousarray(r_centers, dtype=float64)
-        self.z_centers = ascontiguousarray(z_centers, dtype=float64)
-        self.widths = ascontiguousarray(widths, dtype=float64)
-        self.heights = ascontiguousarray(heights, dtype=float64)
-        self.gl_order = gl_order
+        r_centers = ascontiguousarray(r_centers, dtype=float64)
+        z_centers = ascontiguousarray(z_centers, dtype=float64)
+        widths = ascontiguousarray(widths, dtype=float64)
+        heights = ascontiguousarray(heights, dtype=float64)
+        gl_order = gl_order
 
-        assert self.r_centers.ndim == 1
-        assert self.r_centers.shape == self.z_centers.shape
-        assert self.r_centers.shape == self.widths.shape
-        assert self.r_centers.shape == self.heights.shape
+        shape = r_centers.shape
+        for arr, name in zip(
+            [r_centers, z_centers, widths, heights],
+            ["r_centers", "z_centers", "widths", "heights"],
+            strict=True,
+        ):
+            check_shape(arr, name, 1, shape)
+
+        self.r_centers: NDArray[float64] = r_centers
+        self.z_centers: NDArray[float64] = z_centers
+        self.widths: NDArray[float64] = widths
+        self.heights: NDArray[float64] = heights
+        self.gl_order: int = gl_order
 
     @classmethod
     def from_coils(cls, coils: list[Coil], gl_order: int = 8) -> CoilSet:
@@ -128,8 +148,8 @@ class CoilSet:
         """
 
         currents = ascontiguousarray(currents, dtype=float64)
-        assert currents.ndim == 1
-        assert len(currents) == self.num_coils()
+        n: int = self.num_coils()
+        check_shape(currents, "currents", 1, (n,))
 
         return coilset_fields(
             self.r_centers,
@@ -157,8 +177,8 @@ class CoilSet:
         """
 
         currents = ascontiguousarray(currents, dtype=float64)
-        assert currents.ndim == 1
-        assert len(currents) == self.num_coils()
+        n: int = self.num_coils()
+        check_shape(currents, "currents", 1, (n,))
 
         return coilset_fields(
             self.r_centers,
@@ -197,8 +217,8 @@ class CoilSet:
         """
 
         currents = ascontiguousarray(currents, dtype=float64)
-        assert currents.ndim == 1
-        assert len(currents) == self.num_coils()
+        n: int = self.num_coils()
+        check_shape(currents, "currents", 1, (n,))
 
         return coilset_forces(
             self.r_centers,
