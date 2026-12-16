@@ -1,3 +1,4 @@
+from numpy.typing import NDArray
 import oersted
 import numpy as np
 
@@ -89,6 +90,61 @@ def test_solenoid_vs_mesh():
     assert max_err_mesh < MAX_REL_ERR
 
 
+def compute_total_coil_forces(
+    mesh: oersted.Mesh, mask: NDArray[np.bool], forces: NDArray[np.float64]
+):
+    fvecs = forces[mask, :]
+    fz = np.sum(fvecs[:, 2])
+
+    fxy = np.sqrt(fvecs[:, 0] ** 2 + fvecs[:, 1] ** 2)
+    theta = np.atan2(mesh.centroids[mask, 1], mesh.centroids[mask, 0])
+    alpha = np.atan2(fvecs[:, 1], fvecs[:, 0]) - theta
+    fr = np.sum(fxy * np.cos(alpha))
+    return np.array([fr, fz])
+
+
+def test_forces():
+    """Test that the CoilSet force calculation provides the same results
+    as a mesh solution"""
+
+    jmag = 1e8
+    r = 0.2
+    d = 0.2
+    height = 0.02
+    width = 0.02
+    current = jmag * (height * width)
+    mesh_size = 0.01
+    gl_order = 8
+
+    mesh, jdensity = oersted.testing.make_helmholtz(
+        "tests/data/ring.stp", mesh_size, jmag
+    )
+    coilset = oersted.CoilSet(
+        [r, r], [d / 2, -d / 2], [width, width], [height, height], gl_order=gl_order
+    )
+
+    mask_upper = mesh.centroids[:, 2] > 0.0
+    mask_lower = mesh.centroids[:, 2] < 0.0
+    b_mesh = oersted.b_field(mesh, mesh.centroids, jdensity=jdensity)
+    forces = oersted.results.lorentz_forces(mesh, jdensity, b_mesh)
+
+    fmesh = np.vstack(
+        (
+            compute_total_coil_forces(mesh, mask_upper, forces),
+            compute_total_coil_forces(mesh, mask_lower, forces),
+        )
+    )
+
+    fcoils = coilset.forces([current, current])
+
+    err = np.abs((fmesh - fcoils) / fcoils).max()
+
+    # Error is limited by mesh sizes that are expensive in CI
+    # At GL=8, the CoilSet converges to the answer immediately
+    assert err < 1e-2
+
+
 if __name__ == "__main__":
     test_solenoid_axis()
     test_solenoid_vs_mesh()
+    test_forces()

@@ -144,7 +144,7 @@ method (3x faster than simple batch traversal)
 ### [#37](https://github.com/retkins/oersted/pull/37)
 * Added `Coil` and `CoilSet` to the Rust library, for calculating fields from 
 axisymmetric coils with rectangular cross sections, and vertical/radial forces
-acting on `Coil` objects within a `CoilSet
+acting on `Coil` objects within a `CoilSet`
 
 ### [#38](https://github.com/retkins/oersted/pull/38)
 * Added a preconditioned conjugate gradient solver as a stepping stone for GMRES
