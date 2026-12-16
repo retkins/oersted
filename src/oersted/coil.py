@@ -105,7 +105,7 @@ class CoilSet:
         heights = ascontiguousarray(heights, dtype=float64)
         gl_order = gl_order
 
-        shape = r_centers.shape
+        shape: tuple[int] = r_centers.shape
         for arr, name in zip(
             [r_centers, z_centers, widths, heights],
             ["r_centers", "z_centers", "widths", "heights"],
