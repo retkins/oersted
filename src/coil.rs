@@ -193,6 +193,7 @@ impl CoilSet {
         out: (&mut [f64], &mut [f64]),
         n_threads_requested: usize,
     ) {
+        assert_eq!(self.coils.len(), currents.len());
         let (r, z) = targets;
         let (hr, hz) = out;
         let n_threads = get_nthreads(n_threads_requested as u32);
@@ -233,6 +234,7 @@ impl CoilSet {
         out: &mut [f64],
         n_threads_requested: usize,
     ) {
+        assert_eq!(self.coils.len(), currents.len());
         let (r, z) = targets;
         let a = out;
         let n_threads = get_nthreads(n_threads_requested as u32);
