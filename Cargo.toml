@@ -5,7 +5,6 @@ edition = "2024"
 authors = ["Ryan Etkins <retkins@pm.me>"]
 description = "Lightning-fast magnetic fields calculations"
 license = "MIT OR Apache-2.0"
-license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
 repository = "https://github.com/retkins/oersted/"
 homepage = "https://retkins.github.io/oersted/"
 
