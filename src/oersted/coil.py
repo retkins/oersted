@@ -1,4 +1,4 @@
-"""Python bindings for Coil's"""
+"""Python bindings for Coils"""
 
 from __future__ import annotations
 from collections.abc import Sequence
@@ -89,7 +89,7 @@ class Coil:
 
 
 class CoilSet:
-    """A sequence of Coil's"""
+    """A sequence of Coils"""
 
     def __init__(
         self,
@@ -112,6 +112,24 @@ class CoilSet:
         ):
             check_shape(arr, name, 1, shape)
 
+        # Data validation checks
+        for w in widths:
+            if not (w > 0.0): 
+                raise ValueError(
+                    f"Width of Coil in CoilSet must be > 0; got: {w}"
+                )
+            
+        for h in heights:
+            if not (h > 0.0): 
+                raise ValueError(
+                    f"Height of Coil in CoilSet must be > 0; got: {h}"
+                )
+
+        if not (gl_order > 1):
+            raise ValueError(
+                f"GL quadrature order must be greater than 1, got {gl_order}"
+            )
+
         self.r_centers: NDArray[float64] = r_centers
         self.z_centers: NDArray[float64] = z_centers
         self.widths: NDArray[float64] = widths
@@ -120,6 +138,7 @@ class CoilSet:
 
     @classmethod
     def from_coils(cls, coils: list[Coil], gl_order: int = 8) -> CoilSet:
+        """Create a `CoilSet` from a sequence of `Coil` objects """
 
         return cls(
             [c.r_center for c in coils],
