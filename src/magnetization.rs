@@ -117,6 +117,9 @@ pub fn magnetization_solve(
             hx.fill(0.0);
             hy.fill(0.0);
             hz.fill(0.0);
+        } else {
+            // TODO: return an error
+            panic!("Magnetization solve did not converge in the specified number of iterations");
         }
     }
 

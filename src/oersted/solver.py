@@ -71,7 +71,7 @@ class SolverSettings:
             raise ValueError(
                 f"Number of cpu threads must be greater than 1, got `{self.n_threads}`"
             )
-        if self.theta < 0.0:
+        if self.theta <= 0.0:
             raise ValueError(f"theta must be > 0, got {self.theta}")
         if self.max_leaf_size < 1:
             raise ValueError(f"Max leaf size must be >= 1, got {self.max_leaf_size}")
@@ -80,7 +80,7 @@ class SolverSettings:
                 f"Max solver iterations must be >= 1, got `{self.max_iterations}"
             )
         if self.atol < 0:
-            raise ValueError(f"Relative error tolerance must be > 0, got `{self.atol}")
+            raise ValueError(f"Absolute error tolerance must be > 0, got `{self.atol}")
         if self.under_relaxation_factor > 1.0 or self.under_relaxation_factor < 0.0:
             raise ValueError(
                 f"Under relaxation factor must be in range [0,1], got \
@@ -90,7 +90,7 @@ class SolverSettings:
     def expansion_order(self) -> int:
         if self.multipole_order == "dipole":
             return 1
-        elif self.multipole_order == "octupole":
+        elif self.multipole_order == "quadrupole":
             return 2
         else:
             return 0

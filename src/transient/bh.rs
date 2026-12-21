@@ -236,7 +236,7 @@ impl<'a> BhOperator<'a> {
         let mut d: Vec<f64> = vec![0.0; 3 * n_el];
 
         let (mut sxy, mut sz): (Vec<f64>, Vec<f64>) = (vec![0.0; n_el], vec![0.0; n_el]);
-        Self::self_coupling(&mesh, n_sectors, &mut sxy, &mut sz);
+        Self::self_coupling(mesh, n_sectors, &mut sxy, &mut sz);
 
         for e in 0..n_el {
             let vol_div_dt = mesh.volumes[e] / dt;
