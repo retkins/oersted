@@ -114,16 +114,12 @@ class CoilSet:
 
         # Data validation checks
         for w in widths:
-            if not (w > 0.0): 
-                raise ValueError(
-                    f"Width of Coil in CoilSet must be > 0; got: {w}"
-                )
-            
+            if not (w > 0.0):
+                raise ValueError(f"Width of Coil in CoilSet must be > 0; got: {w}")
+
         for h in heights:
-            if not (h > 0.0): 
-                raise ValueError(
-                    f"Height of Coil in CoilSet must be > 0; got: {h}"
-                )
+            if not (h > 0.0):
+                raise ValueError(f"Height of Coil in CoilSet must be > 0; got: {h}")
 
         if not (gl_order > 1):
             raise ValueError(
@@ -138,7 +134,7 @@ class CoilSet:
 
     @classmethod
     def from_coils(cls, coils: list[Coil], gl_order: int = 8) -> CoilSet:
-        """Create a `CoilSet` from a sequence of `Coil` objects """
+        """Create a `CoilSet` from a sequence of `Coil` objects"""
 
         return cls(
             [c.r_center for c in coils],
