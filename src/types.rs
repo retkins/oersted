@@ -328,7 +328,7 @@ pub fn vec3_to_3vec(flat: &[Vec3]) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
 /// Split a flat, contiguous output buffer into three by coordinates
 pub fn split3<'a>(out: &'a [f64]) -> (&'a [f64], &'a [f64], &'a [f64]) {
     assert!(
-        out.len() % 3 == 0,
+        out.len().is_multiple_of(3),
         "Supplied output buffer has length not divisible by 3."
     );
     let n = out.len() / 3;
@@ -340,7 +340,7 @@ pub fn split3<'a>(out: &'a [f64]) -> (&'a [f64], &'a [f64], &'a [f64]) {
 /// Split a mutable flat, contiguous output buffer into three by coordinates
 pub fn split3_mut<'a>(out: &'a mut [f64]) -> (&'a mut [f64], &'a mut [f64], &'a mut [f64]) {
     assert!(
-        out.len() % 3 == 0,
+        out.len().is_multiple_of(3),
         "Supplied output buffer has length not divisible by 3."
     );
     let n = out.len() / 3;
