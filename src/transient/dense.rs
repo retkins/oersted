@@ -14,7 +14,7 @@ use ndarray::{Array1, Array3};
 use crate::{
     MU0,
     biotsavart::{IntegrationMethod, SourceVectors, a_field, h_field},
-    krylov::{GmresSolver, KrylovSolver, MatrixOperator, Preconditioner, Workspace},
+    krylov::{KrylovResult, GmresSolver, KrylovSolver, MatrixOperator, Preconditioner, Workspace},
     mesh::Mesh,
     transient::common::{
         TransientOptions, TransientSolver, Triplets, assemble_g, assemble_r, find_pin_nodes,
@@ -160,7 +160,7 @@ pub fn solve(
             TransientSolver::DenseIterative => {
                 let mut x = vec![0.0; n];
                 // TODO: change to projected PCG just like the barnes-hut solver
-                gmres.solve(
+                let gmres_result: KrylovResult = gmres.solve(
                     &mut ws,
                     &A,
                     &M,
@@ -168,6 +168,14 @@ pub fn solve(
                     rhs.try_as_col_major().unwrap().as_slice(),
                     &mut x,
                 );
+
+                match gmres_result {
+                    KrylovResult::Converged(_, _) => {}, 
+                    other => {
+                        // TODO: return error
+                        panic!("{}", other);
+                    }
+                }
                 Col::from_fn(n, |i| x[i])
             }
             // TODO: handled above; return error
