@@ -14,7 +14,7 @@ use ndarray::{Array1, Array3};
 use crate::{
     MU0,
     biotsavart::{IntegrationMethod, SourceVectors, a_field, h_field},
-    krylov::{KrylovResult, GmresSolver, KrylovSolver, MatrixOperator, Preconditioner, Workspace},
+    krylov::{GmresSolver, KrylovResult, KrylovSolver, MatrixOperator, Preconditioner, Workspace},
     mesh::Mesh,
     transient::common::{
         TransientOptions, TransientSolver, Triplets, assemble_g, assemble_r, find_pin_nodes,
@@ -170,7 +170,7 @@ pub fn solve(
                 );
 
                 match gmres_result {
-                    KrylovResult::Converged(_, _) => {}, 
+                    KrylovResult::Converged(..) | KrylovResult::ZeroRhs => {}
                     other => {
                         // TODO: return error
                         panic!("{}", other);

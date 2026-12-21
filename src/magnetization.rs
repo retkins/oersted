@@ -92,7 +92,7 @@ pub fn magnetization_solve(
             let my_new: f64 = chi * (hy[i] + h_ext.1[i]);
             let mz_new: f64 = chi * (hz[i] + h_ext.2[i]);
 
-            // TODO: change to error return 
+            // TODO: change to error return
             assert!(mx_new.is_finite());
             assert!(my_new.is_finite());
             assert!(mz_new.is_finite());
