@@ -66,7 +66,7 @@ def plot():
         origin="lower",
         interpolation="bicubic",
         norm="log",
-        extent=(np.min(x), np.max(x), np.min(z), np.max(z)),
+        extent=(np.min(float(x)), np.max(float(x)), np.min(float(z)), np.max(float(z))),
     )
     fig.colorbar(im, label="$|\\vec{B}|$ [T]", ax=ax)
     # Plot the solenoid cross-section
