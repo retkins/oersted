@@ -569,6 +569,11 @@ fn coilset_fields<'py>(
     gl_order: usize,
     n_threads_requested: usize,
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    if currents.len() != r_centers.len() {
+        return Err(PyValueError::new_err(format!(
+            "Number of values of coil currents does not match number of coils."
+        )));
+    }
     let coils = CoilSet::new(&r_centers, &z_centers, &widths, &heights, gl_order);
 
     let (tr, tz, tt) = targets_to_rzt(targets);
@@ -620,6 +625,11 @@ fn coilset_forces<'py>(
     currents: Vec<f64>,
     gl_order: usize,
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    if currents.len() != r_centers.len() {
+        return Err(PyValueError::new_err(format!(
+            "Number of values of coil currents does not match number of coils."
+        )));
+    }
     let coils = CoilSet::new(&r_centers, &z_centers, &widths, &heights, gl_order);
     let (fr, fz) = coils.forces(&currents);
 
