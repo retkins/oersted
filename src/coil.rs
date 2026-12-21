@@ -105,13 +105,14 @@ impl Coil {
         let n_gl = check_lengths!(gl_weights, gl_nodes);
 
         // Coil cross-section bounds
+        // Z bounds are wider due to error at points just above and below the coil
         let (rmin, rmax) = (
             self.r_center - 0.5 * self.width,
             self.r_center + 0.5 * self.width,
         );
         let (zmin, zmax) = (
-            self.z_center - 0.5 * self.height,
-            self.z_center + 0.5 * self.height,
+            self.z_center - 0.75 * self.height,
+            self.z_center + 0.75 * self.height,
         );
 
         for i in 0..n {
