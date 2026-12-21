@@ -105,7 +105,7 @@ impl Display for KrylovResult {
             ),
             KrylovResult::ZeroUnknowns => write!(f, "Unknowns were length zero"),
             KrylovResult::ZeroRhs => write!(f, "RHS was zero, no solution needed"),
-            KrylovResult::Breakdown(i) => write!(f, "Breakdown in SPD at iteration {}", i),
+            KrylovResult::Breakdown(i) => write!(f, "Breakdown in solution at iteration {}", i),
             KrylovResult::Stagnated(i, best) => {
                 write!(f, "Stagnated at iteration {i} with best residual: {best}.")
             }
@@ -365,6 +365,7 @@ impl KrylovSolver for GmresSolver {
             // Compute next Krylov vector
             a.apply(&v[j], &mut ws.ap);
             m.apply(&ws.ap, w);
+            let w_norm: f64 = mag(w);
 
             // Gram-Schmidt orthogonalization
             for i in 0..(j + 1) {
@@ -374,14 +375,14 @@ impl KrylovSolver for GmresSolver {
                 }
             }
             h[(j + 1, j)] = mag(w);
-            if h[(j + 1, j)] < 1e-14 * beta {
-                // j_done += 1;
-                break;
-            }
 
-            // Add new vector to basis
-            for k in 0..w.len() {
-                v[j + 1][k] = w[k] / h[(j + 1, j)];
+            // Happy breakdown: the basis already contains the solution
+            let breakdown: bool = h[(j + 1, j)] < 1e-14 * w_norm;
+            if !breakdown {
+                // Otherwise, add new vector to basis
+                for k in 0..w.len() {
+                    v[j + 1][k] = w[k] / h[(j + 1, j)];
+                }
             }
 
             // Find best approximation in the basis V
@@ -405,6 +406,9 @@ impl KrylovSolver for GmresSolver {
                 return Converged(j_done, res);
             }
 
+            if breakdown {
+                return KrylovResult::Breakdown(j_done);
+            }
             j_done += 1;
         }
 
