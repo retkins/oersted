@@ -51,11 +51,11 @@ pub fn solve(
     b_ext: &Array3<f64>,
     options: TransientOptions,
 ) -> (Array1<f64>, Array3<f64>, Array3<f64>, Array3<f64>) {
-    match options.solver {
-        TransientSolver::DenseDirect => println!("Using Direct Solver"),
-        TransientSolver::DenseIterative => println!("Using Iterative Solver"),
-        _ => panic!("Error! Incorrect solver options selected!"),
+    if options.cyclic.is_some() {
+        // TODO: return error
+        panic!("Cyclic solves are not supported for the dense solver.");
     }
+
     let n_elem: usize = mesh.n_elems();
     let size = 3 * n_elem + mesh.n_nodes();
     let vols = mesh.volumes();
@@ -72,7 +72,10 @@ pub fn solve(
     let mut b: Array3<f64> = Array3::zeros((nt, n_elem, 3));
 
     // Assembly
-    println!("Assembling matrices");
+    if options.verbose {
+        println!("Assembling matrices");
+    }
+
     let r = assemble_r(mesh, rho_values, rho_indices);
     let grounded: Vec<usize> = find_pin_nodes(&mesh.connectivity, mesh.n_nodes(), options.verbose);
     let node_map: Vec<usize> = (0..mesh.n_nodes()).collect();
@@ -101,13 +104,16 @@ pub fn solve(
 
     match options.solver {
         TransientSolver::DenseDirect => {
-            println!("Factorizing KKT system");
+            if options.verbose {
+                println!("Factorizing KKT system");
+            }
             lu = Some(k.partial_piv_lu());
         }
         TransientSolver::DenseIterative => {
             ws.reset(n, gmres.max_iterations);
         }
-        _ => {}
+        // TODO: return error
+        _ => panic!("Error! Incorrect solver options selected!"),
     };
 
     // Buffers reused at every step: rhs, J^k, (M/dt)*J^k
@@ -133,7 +139,9 @@ pub fn solve(
 
     for t in 1..nt {
         time[t] = t as f64 * dt;
-        println!("Solving timestep {} of {}", t, nt);
+        if options.verbose {
+            println!("Solving timestep {} of {}", t, nt);
+        }
 
         // Compute the rhs of the system
         // Momentum block: (M/dt)*J^k - V_e * da_ext/dt
@@ -151,7 +159,7 @@ pub fn solve(
             TransientSolver::DenseDirect => lu.as_ref().unwrap().solve(&rhs),
             TransientSolver::DenseIterative => {
                 let mut x = vec![0.0; n];
-                // TOOD: change to projected PCG just like the barnes-hut solver
+                // TODO: change to projected PCG just like the barnes-hut solver
                 gmres.solve(
                     &mut ws,
                     &A,
@@ -162,6 +170,7 @@ pub fn solve(
                 );
                 Col::from_fn(n, |i| x[i])
             }
+            // TODO: handled above; return error
             _ => panic!("Error! Wrong solver selected."),
         };
 
