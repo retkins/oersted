@@ -71,8 +71,8 @@ class SolverSettings:
             raise ValueError(
                 f"Number of cpu threads must be greater than 1, got `{self.n_threads}`"
             )
-        if self.theta <= 0.0:
-            raise ValueError(f"theta must be > 0, got {self.theta}")
+        if self.theta < 0.0:
+            raise ValueError(f"theta must be >= 0, got {self.theta}")
         if self.max_leaf_size < 1:
             raise ValueError(f"Max leaf size must be >= 1, got {self.max_leaf_size}")
         if self.max_iterations < 1:
