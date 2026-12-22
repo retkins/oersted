@@ -1,5 +1,4 @@
-//! Krylov methods for solving linear systems of the form `A x = b` by iteratively
-//! computing `x`
+//! Krylov methods for solving linear systems of the form `A x = b`
 
 use std::fmt::Display;
 
@@ -106,7 +105,7 @@ impl Display for KrylovResult {
             ),
             KrylovResult::ZeroUnknowns => write!(f, "Unknowns were length zero"),
             KrylovResult::ZeroRhs => write!(f, "RHS was zero, no solution needed"),
-            KrylovResult::Breakdown(i) => write!(f, "Breakdown in SPD at iteration {}", i),
+            KrylovResult::Breakdown(i) => write!(f, "Breakdown in solution at iteration {}", i),
             KrylovResult::Stagnated(i, best) => {
                 write!(f, "Stagnated at iteration {i} with best residual: {best}.")
             }
@@ -279,7 +278,7 @@ impl KrylovSolver for PcgSolver {
             if rmag < best {
                 best = rmag;
                 since_best = 0;
-                ws.x_best.copy_from_slice(&x);
+                ws.x_best.copy_from_slice(x);
             } else {
                 since_best += 1;
                 if self.stagnation_window > 0 && since_best >= self.stagnation_window {
@@ -351,6 +350,7 @@ impl KrylovSolver for GmresSolver {
         if beta < self.rtol {
             // Solution has already converged; x = x0
             x.copy_from_slice(x0);
+            return KrylovResult::Converged(0, beta);
         }
 
         let v = ws.V.as_mut().unwrap();
@@ -361,11 +361,11 @@ impl KrylovSolver for GmresSolver {
         }
 
         let mut j_done = 1usize;
-        let mut res = 0.0;
         for j in 0..self.max_iterations {
             // Compute next Krylov vector
             a.apply(&v[j], &mut ws.ap);
             m.apply(&ws.ap, w);
+            let w_norm: f64 = mag(w);
 
             // Gram-Schmidt orthogonalization
             for i in 0..(j + 1) {
@@ -375,14 +375,14 @@ impl KrylovSolver for GmresSolver {
                 }
             }
             h[(j + 1, j)] = mag(w);
-            if h[(j + 1, j)] < 1e-14 * beta {
-                j_done += 1;
-                // break; // Should complete here, but just add another vector to basis for now
-            }
 
-            // Add new vector to basis
-            for k in 0..w.len() {
-                v[j + 1][k] = w[k] / h[(j + 1, j)];
+            // Happy breakdown: the basis already contains the solution
+            let breakdown: bool = h[(j + 1, j)] < 1e-14 * w_norm;
+            if !breakdown {
+                // Otherwise, add new vector to basis
+                for k in 0..w.len() {
+                    v[j + 1][k] = w[k] / h[(j + 1, j)];
+                }
             }
 
             // Find best approximation in the basis V
@@ -393,7 +393,7 @@ impl KrylovSolver for GmresSolver {
             let y = hs.qr().solve_lstsq(&e1);
 
             // Estimate the current residual
-            res = (hs * &y - &e1).norm_l2();
+            let res: f64 = (hs * &y - &e1).norm_l2();
             if res < atol {
                 for i in 0..x.len() {
                     let mut acc: f64 = 0.0;
@@ -402,14 +402,16 @@ impl KrylovSolver for GmresSolver {
                     }
                     x[i] = x0[i] + acc;
                 }
-                println!("Converged in {} iterations.", j_done);
+
                 return Converged(j_done, res);
             }
 
+            if breakdown {
+                return KrylovResult::Breakdown(j_done);
+            }
             j_done += 1;
         }
 
-        println!("Did not converge with residual {:.6e}", res);
         DidNotConverge(self.max_iterations, 1e0)
     }
 }

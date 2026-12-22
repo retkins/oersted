@@ -74,7 +74,7 @@ pub fn assemble_r(mesh: &Mesh, rho_values: &[f64], rho_indices: &[usize]) -> Dia
     );
     assert!(
         rho_values.iter().all(|&r| r > 0.0),
-        "Resistance value was less than 0."
+        "Resistance value was not greater than 0."
     );
 
     let mut r = Diag::zeros(n_el);

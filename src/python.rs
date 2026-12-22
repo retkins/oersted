@@ -8,7 +8,9 @@ use pyo3::{exceptions::PyValueError, prelude::*};
 
 use crate::{
     biotsavart::{self, IntegrationMethod, RequestedField, SourceVectors},
-    check_lengths, magnetization,
+    check_lengths,
+    coil::CoilSet,
+    magnetization,
     math::gradient,
     mesh,
     octree::{self, MultipoleOrder, OctreeSettings},
@@ -536,6 +538,112 @@ fn transient_solve<'py>(
     ))
 }
 
+//
+// Axisymmetric Coil's
+//
+
+// Unpack targets and convert to rz coordinates
+fn targets_to_rzt(targets: PyReadonlyArray2<f64>) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    let (tx, ty, tz) = pyarray_to_3cols(targets);
+    let n_targets = tx.len();
+    let mut tr: Vec<f64> = vec![0.0; n_targets];
+    let mut tt: Vec<f64> = vec![0.0; n_targets];
+    for i in 0..tr.len() {
+        tr[i] = tx[i].mul_add(tx[i], ty[i] * ty[i]).sqrt();
+        tt[i] = ty[i].atan2(tx[i]);
+    }
+
+    (tr, tz, tt)
+}
+
+#[pyfunction]
+fn coilset_fields<'py>(
+    py: Python<'py>,
+    r_centers: Vec<f64>,
+    z_centers: Vec<f64>,
+    widths: Vec<f64>,
+    heights: Vec<f64>,
+    currents: Vec<f64>,
+    targets: PyReadonlyArray2<f64>,
+    field: &str,
+    gl_order: usize,
+    n_threads_requested: usize,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    if currents.len() != r_centers.len() {
+        return Err(PyValueError::new_err(format!(
+            "Number of values of coil currents does not match number of coils."
+        )));
+    }
+    let coils = CoilSet::new(&r_centers, &z_centers, &widths, &heights, gl_order);
+
+    let (tr, tz, tt) = targets_to_rzt(targets);
+    let n_targets = tr.len();
+
+    let (mut fr, mut ft, mut fz): (Vec<f64>, Vec<f64>, Vec<f64>) = (
+        vec![0.0; n_targets],
+        vec![0.0; n_targets],
+        vec![0.0; n_targets],
+    );
+    if field == "a" {
+        coils.a_field(&currents, (&tr, &tz), &mut ft, n_threads_requested);
+
+        // For a-field, the vertical field is always zero
+        for i in 0..n_targets {
+            let a_phi: f64 = ft[i];
+            fr[i] = -a_phi * tt[i].sin();
+            ft[i] = a_phi * tt[i].cos();
+        }
+    } else if field == "h" {
+        coils.h_field(
+            &currents,
+            (&tr, &tz),
+            (&mut fr, &mut fz),
+            n_threads_requested,
+        );
+
+        for i in 0..n_targets {
+            let h_r: f64 = fr[i];
+            fr[i] = h_r * tt[i].cos();
+            ft[i] = h_r * tt[i].sin();
+        }
+    } else {
+        return Err(PyValueError::new_err(format!(
+            "Unknown field name: {field:?}"
+        )));
+    }
+
+    Ok(cols_to_pyarray(py, (fr, ft, fz)))
+}
+
+#[pyfunction]
+fn coilset_forces<'py>(
+    py: Python<'py>,
+    r_centers: Vec<f64>,
+    z_centers: Vec<f64>,
+    widths: Vec<f64>,
+    heights: Vec<f64>,
+    currents: Vec<f64>,
+    gl_order: usize,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    if currents.len() != r_centers.len() {
+        return Err(PyValueError::new_err(format!(
+            "Number of values of coil currents does not match number of coils."
+        )));
+    }
+    let coils = CoilSet::new(&r_centers, &z_centers, &widths, &heights, gl_order);
+    let (fr, fz) = coils.forces(&currents);
+
+    let n_coils = r_centers.len();
+    let mut out: Vec<f64> = Vec::with_capacity(2 * n_coils);
+
+    for i in 0..n_coils {
+        out.push(fr[i]);
+        out.push(fz[i]);
+    }
+
+    Ok(PyArray1::from_vec(py, out).reshape([n_coils, 2]).unwrap())
+}
+
 #[pymodule]
 fn _oersted<'py>(_py: Python, m: Bound<'py, PyModule>) -> PyResult<()> {
     // Field calculations
@@ -556,6 +664,10 @@ fn _oersted<'py>(_py: Python, m: Bound<'py, PyModule>) -> PyResult<()> {
 
     // Transient solver
     m.add_function(wrap_pyfunction!(transient_solve, m.clone())?)?;
+
+    // CoilSet
+    m.add_function(wrap_pyfunction!(coilset_fields, m.clone())?)?;
+    m.add_function(wrap_pyfunction!(coilset_forces, m.clone())?)?;
 
     Ok(())
 }

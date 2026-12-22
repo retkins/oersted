@@ -144,7 +144,7 @@ method (3x faster than simple batch traversal)
 ### [#37](https://github.com/retkins/oersted/pull/37)
 * Added `Coil` and `CoilSet` to the Rust library, for calculating fields from 
 axisymmetric coils with rectangular cross sections, and vertical/radial forces
-acting on `Coil` objects within a `CoilSet
+acting on `Coil` objects within a `CoilSet`
 
 ### [#38](https://github.com/retkins/oersted/pull/38)
 * Added a preconditioned conjugate gradient solver as a stepping stone for GMRES
@@ -162,3 +162,12 @@ accelerated transient eddy current solves on cyclic and full symmetry models
 * Added ability to specify multiple materials in a mesh and to append meshes to each 
 other while keeping track of the materials in each element region
 * Added a function to compute net torque acting on a mesh 
+
+### [#40](https://github.com/retkins/oersted/pull/40)
+* Added Python bindings for `Coil` and `CoilSet`
+* Added docstrings for Rust implementations of their associated functions
+* Added `Coil` tests against mesh-based solver
+* Updated `check.sh` to run tests using old and new versions of Python
+* Improved input validation and array shape checking at Rust/Python boundary
+* Miscellaneous bug fixes in Krylov solvers, magnetization, and dense transient 
+solver
