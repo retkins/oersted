@@ -41,6 +41,9 @@ pub mod types;
 #[cfg(feature = "python")]
 pub mod python;
 
+// Definitions promoted to global scope
+pub use errors::OerstedError;
+
 // Utility functions used across the library
 
 /// Determine the number of cpu threads to use
