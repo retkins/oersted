@@ -10,7 +10,7 @@ mod bh;
 mod common;
 mod dense;
 
-use crate::mesh::Mesh;
+use crate::{OerstedError, mesh::Mesh};
 pub use common::{CyclicOptions, TransientOptions, TransientSolver};
 use ndarray::{Array1, Array3};
 
@@ -22,11 +22,25 @@ pub fn solve(
     a_ext: &Array3<f64>,
     b_ext: &Array3<f64>,
     options: TransientOptions,
-) -> (Array1<f64>, Array3<f64>, Array3<f64>, Array3<f64>) {
+) -> Result<(Array1<f64>, Array3<f64>, Array3<f64>, Array3<f64>), OerstedError> {
     // Validate input data
-    assert!(nt >= 2, "nt must be >= 2, got {nt}");
-    assert_eq!(a_ext.shape(), &[nt, mesh.n_elems(), 3]);
-    assert_eq!(a_ext.shape(), b_ext.shape());
+    if nt < 2 {
+        return Err(OerstedError::TooFewTimepoints {
+            ctx: "transient solver".to_string(),
+            actual: nt,
+        });
+    }
+    let mesh_shape = (nt, mesh.n_elems(), 3usize);
+    for (&arr, name) in [a_ext, b_ext].iter().zip(["a_ext", "b_ext"]) {
+        if a_ext.dim() != mesh_shape {
+            return Err(OerstedError::ShapeMismatch {
+                ctx: "transient solver".to_string(),
+                name: name.to_string(),
+                expected: mesh_shape,
+                actual: arr.dim(),
+            });
+        }
+    }
 
     match options.solver {
         TransientSolver::DenseDirect => dense::solve(
