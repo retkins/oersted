@@ -4,7 +4,6 @@ use std::fmt::Display;
 
 use crate::{
     check_lengths,
-    krylov::KrylovResult::{Converged, DidNotConverge},
     math::{axpy, aypx, dot, mag},
 };
 
@@ -81,6 +80,7 @@ impl Preconditioner for NoPreconditioner {
     }
 }
 
+#[must_use]
 pub enum KrylovResult {
     Converged(usize, f64),
     DidNotConverge(usize, f64),
@@ -403,7 +403,7 @@ impl KrylovSolver for GmresSolver {
                     x[i] = x0[i] + acc;
                 }
 
-                return Converged(j_done, res);
+                return KrylovResult::Converged(j_done, res);
             }
 
             if breakdown {
@@ -412,7 +412,7 @@ impl KrylovSolver for GmresSolver {
             j_done += 1;
         }
 
-        DidNotConverge(self.max_iterations, 1e0)
+        KrylovResult::DidNotConverge(self.max_iterations, 1e0)
     }
 }
 
