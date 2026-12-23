@@ -12,7 +12,7 @@ use faer::{
 use ndarray::{Array1, Array3};
 
 use crate::{
-    MU0,
+    MU0, OerstedError,
     biotsavart::{IntegrationMethod, SourceVectors, a_field, h_field},
     krylov::{GmresSolver, KrylovResult, KrylovSolver, MatrixOperator, Preconditioner, Workspace},
     mesh::Mesh,
@@ -50,10 +50,13 @@ pub fn solve(
     a_ext: &Array3<f64>,
     b_ext: &Array3<f64>,
     options: TransientOptions,
-) -> (Array1<f64>, Array3<f64>, Array3<f64>, Array3<f64>) {
+) -> Result<(Array1<f64>, Array3<f64>, Array3<f64>, Array3<f64>), OerstedError> {
+    let ctx_err: String = "dense transient solver".to_string();
     if options.cyclic.is_some() {
-        // TODO: return error
-        panic!("Cyclic solves are not supported for the dense solver.");
+        return Err(OerstedError::ImproperOption {
+            ctx: ctx_err,
+            issue: "cyclic solves are not supported".to_string(),
+        });
     }
 
     let n_elem: usize = mesh.n_elems();
@@ -112,8 +115,12 @@ pub fn solve(
         TransientSolver::DenseIterative => {
             ws.reset(n, gmres.max_iterations);
         }
-        // TODO: return error
-        _ => panic!("Error! Incorrect solver options selected!"),
+        _ => {
+            return Err(OerstedError::ImproperOption {
+                ctx: ctx_err,
+                issue: "another solver was selected instead".to_string(),
+            });
+        }
     };
 
     // Buffers reused at every step: rhs, J^k, (M/dt)*J^k
@@ -171,9 +178,18 @@ pub fn solve(
 
                 match gmres_result {
                     KrylovResult::Converged(..) | KrylovResult::ZeroRhs => {}
+                    KrylovResult::DidNotConverge(it, tol) => {
+                        return Err(OerstedError::ConvergenceFailure {
+                            ctx: ctx_err,
+                            it,
+                            tol,
+                        });
+                    }
                     other => {
-                        // TODO: return error
-                        panic!("{}", other);
+                        return Err(OerstedError::SolverError {
+                            ctx: ctx_err,
+                            message: format!("{}", other),
+                        });
                     }
                 }
                 Col::from_fn(n, |i| x[i])
@@ -226,7 +242,7 @@ pub fn solve(
         h_self.fill(0.0);
     }
 
-    (time, j, a, b)
+    Ok((time, j, a, b))
 }
 
 // Assemble the inductance matrix M
