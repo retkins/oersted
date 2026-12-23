@@ -7,7 +7,6 @@
 
 #![allow(clippy::needless_range_loop)]
 #![allow(clippy::too_many_arguments)]
-#![allow(clippy::result_unit_err)]
 #![allow(clippy::len_without_is_empty)]
 #![allow(clippy::type_complexity)]
 
