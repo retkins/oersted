@@ -112,8 +112,8 @@ pub fn read_csv(filename: &str, delimiter: char, skiprows: usize) -> Result<CsvD
         if data.ncols() != ncols {
             return Err(OerstedError::ColNumberChange {
                 row: line_number,
-                expected: ncols,
-                actual: data.ncols(),
+                expected: data.ncols(),
+                actual: ncols,
             });
         }
         line_number += 1;

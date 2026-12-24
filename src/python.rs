@@ -4,9 +4,13 @@ use numpy::{
     Element, PyArray1, PyArray2, PyArray3, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2,
     PyReadonlyArray3, PyUntypedArrayMethods,
 };
-use pyo3::{exceptions::PyValueError, prelude::*};
+use pyo3::{
+    exceptions::{PyOSError, PyRuntimeError, PyValueError},
+    prelude::*,
+};
 
 use crate::{
+    OerstedError,
     biotsavart::{self, IntegrationMethod, RequestedField, SourceVectors},
     check_lengths,
     coil::CoilSet,
@@ -19,6 +23,25 @@ use crate::{
 };
 
 type BoundPyArray2f64<'py> = Bound<'py, PyArray2<f64>>;
+
+impl From<OerstedError> for PyErr {
+    fn from(value: OerstedError) -> Self {
+        match value {
+            // Error in user input
+            OerstedError::LengthMismatch { .. }
+            | OerstedError::ShapeMismatch { .. }
+            | OerstedError::InvalidInput { .. } => PyValueError::new_err(value.to_string()),
+            // Solver error
+            OerstedError::SolverError { .. } | OerstedError::ConvergenceFailure { .. } => {
+                PyRuntimeError::new_err(value.to_string())
+            }
+            // File I/O error
+            OerstedError::FileOpenError { .. }
+            | OerstedError::ColNumberChange { .. }
+            | OerstedError::FloatParseError { .. } => PyOSError::new_err(value.to_string()),
+        }
+    }
+}
 
 // ---
 // Helpers
@@ -520,7 +543,7 @@ fn transient_solve<'py>(
         octree_settings,
     };
 
-    let (t, j_total, a_total, b_total) = transient::solve(
+    let result = transient::solve(
         &mesh,
         (&rho_values, &rho_indices),
         nt,
@@ -530,12 +553,15 @@ fn transient_solve<'py>(
         transient_options,
     );
 
-    Ok((
-        PyArray1::from_owned_array(py, t),
-        PyArray3::from_owned_array(py, j_total),
-        PyArray3::from_owned_array(py, a_total),
-        PyArray3::from_owned_array(py, b_total),
-    ))
+    match result {
+        Ok((t, j_total, a_total, b_total)) => Ok((
+            PyArray1::from_owned_array(py, t),
+            PyArray3::from_owned_array(py, j_total),
+            PyArray3::from_owned_array(py, a_total),
+            PyArray3::from_owned_array(py, b_total),
+        )),
+        Err(e) => Err(PyErr::from(e)),
+    }
 }
 
 //

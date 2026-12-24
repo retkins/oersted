@@ -12,7 +12,7 @@
 //! 2. Significantly more complex setup and preconditioning
 
 use crate::{
-    MU0,
+    MU0, OerstedError,
     biotsavart::RequestedField,
     check_lengths, get_nthreads,
     krylov::{KrylovResult, KrylovSolver, LinearOperator, PcgSolver, Workspace},
@@ -320,7 +320,7 @@ pub fn solve(
     a_ext: &Array3<f64>,
     b_ext: &Array3<f64>,
     options: TransientOptions,
-) -> (Array1<f64>, Array3<f64>, Array3<f64>, Array3<f64>) {
+) -> Result<(Array1<f64>, Array3<f64>, Array3<f64>, Array3<f64>), OerstedError> {
     let n_elem: usize = mesh.n_elems();
 
     // Treat a noncyclic model as one sector
@@ -457,5 +457,5 @@ pub fn solve(
         std::mem::swap(&mut j_prev, &mut j_new);
     }
 
-    (time, j, a, b)
+    Ok((time, j, a, b))
 }

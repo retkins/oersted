@@ -51,10 +51,10 @@ pub fn solve(
     b_ext: &Array3<f64>,
     options: TransientOptions,
 ) -> Result<(Array1<f64>, Array3<f64>, Array3<f64>, Array3<f64>), OerstedError> {
-    let ctx_err: String = "dense transient solver".to_string();
+    let ctx_err: &'static str = "dense transient solver";
     if options.cyclic.is_some() {
-        return Err(OerstedError::ImproperOption {
-            ctx: ctx_err,
+        return Err(OerstedError::InvalidInput {
+            name: ctx_err,
             issue: "cyclic solves are not supported".to_string(),
         });
     }
@@ -116,8 +116,8 @@ pub fn solve(
             ws.reset(n, gmres.max_iterations);
         }
         _ => {
-            return Err(OerstedError::ImproperOption {
-                ctx: ctx_err,
+            return Err(OerstedError::InvalidInput {
+                name: ctx_err,
                 issue: "another solver was selected instead".to_string(),
             });
         }
@@ -178,11 +178,11 @@ pub fn solve(
 
                 match gmres_result {
                     KrylovResult::Converged(..) | KrylovResult::ZeroRhs => {}
-                    KrylovResult::DidNotConverge(it, tol) => {
+                    KrylovResult::DidNotConverge(it, residual) => {
                         return Err(OerstedError::ConvergenceFailure {
                             ctx: ctx_err,
                             it,
-                            tol,
+                            residual,
                         });
                     }
                     other => {

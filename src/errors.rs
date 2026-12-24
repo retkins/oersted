@@ -1,11 +1,14 @@
 //! Error type for `oersted`  
-//!
-//! WIP: perhaps this should be multiple errors?
 
 use std::{error::Error, fmt};
 
 #[derive(Debug)]
 pub enum OerstedError {
+    // General user input issue
+    InvalidInput {
+        name: &'static str,
+        issue: String,
+    },
     // File I/O
     FileOpenError {
         filename: String,
@@ -20,42 +23,37 @@ pub enum OerstedError {
     },
     // Array sizes
     LengthMismatch {
-        ctx: String,
+        ctx: &'static str,
         name: String,
         expected: usize,
         actual: usize,
     },
     // Oersted only uses arrays with dims up to 3
     ShapeMismatch {
-        ctx: String,
+        ctx: &'static str,
         name: String,
         expected: (usize, usize, usize),
         actual: (usize, usize, usize),
     },
     // Solvers
-    ImproperOption {
-        ctx: String,
-        issue: String,
-    },
     // General issue to be reported by the caller
     SolverError {
-        ctx: String,
+        ctx: &'static str,
         message: String,
     },
     ConvergenceFailure {
-        ctx: String,
+        ctx: &'static str,
         it: usize,
-        tol: f64,
-    },
-    TooFewTimepoints {
-        ctx: String,
-        actual: usize,
+        residual: f64,
     },
 }
 
 impl fmt::Display for OerstedError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            OerstedError::InvalidInput { name, issue } => {
+                write!(f, "In: {}; {}", name, issue)
+            }
             OerstedError::FileOpenError { filename } => {
                 write!(f, "could not open file: {}", filename)
             }
@@ -89,20 +87,14 @@ impl fmt::Display for OerstedError {
                 actual,
             } => write!(
                 f,
-                "In: {}, length mismatch for {}. expected: ({:?}), actual: ({:?})",
+                "In: {}; shape mismatch for {}. expected: ({:?}), actual: ({:?})",
                 ctx, name, expected, actual
             ),
-            OerstedError::ImproperOption { ctx, issue } => write!(f, "In: {}, {}", ctx, issue),
             OerstedError::SolverError { ctx, message } => write!(f, "In: {}; {}", ctx, message),
-            OerstedError::ConvergenceFailure { ctx, it, tol } => write!(
+            OerstedError::ConvergenceFailure { ctx, it, residual } => write!(
                 f,
-                "{} failed to converge in {} iterations with {:.6e} residual",
-                ctx, it, tol
-            ),
-            OerstedError::TooFewTimepoints { ctx, actual } => write!(
-                f,
-                "only {} timepoints specified in {}; needed: >= 2",
-                actual, ctx
+                "In: {}; failed to converge in {} iterations with {:.6e} residual",
+                ctx, it, residual
             ),
         }
     }
