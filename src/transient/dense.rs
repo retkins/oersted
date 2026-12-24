@@ -51,12 +51,10 @@ pub fn solve(
     b_ext: &Array3<f64>,
     options: TransientOptions,
 ) -> Result<(Array1<f64>, Array3<f64>, Array3<f64>, Array3<f64>), OerstedError> {
-    let ctx_err: &'static str = "dense transient solver";
     if options.cyclic.is_some() {
-        return Err(OerstedError::InvalidInput {
-            name: ctx_err,
-            issue: "cyclic solves are not supported".to_string(),
-        });
+        return Err(OerstedError::invalid_input(
+            "cyclic boundary conditions are not supported for the dense solver",
+        ));
     }
 
     let n_elem: usize = mesh.n_elems();
@@ -79,7 +77,7 @@ pub fn solve(
         println!("Assembling matrices");
     }
 
-    let r = assemble_r(mesh, rho_values, rho_indices);
+    let r = assemble_r(mesh, rho_values, rho_indices)?;
     let grounded: Vec<usize> = find_pin_nodes(&mesh.connectivity, mesh.n_nodes(), options.verbose);
     let node_map: Vec<usize> = (0..mesh.n_nodes()).collect();
     let g: Triplets = assemble_g(mesh, &node_map, mesh.n_nodes(), &grounded);
@@ -116,10 +114,9 @@ pub fn solve(
             ws.reset(n, gmres.max_iterations);
         }
         _ => {
-            return Err(OerstedError::InvalidInput {
-                name: ctx_err,
-                issue: "another solver was selected instead".to_string(),
-            });
+            return Err(OerstedError::invalid_input(
+                "Running dense solver, but another solver was selected instead",
+            ));
         }
     };
 
@@ -179,17 +176,13 @@ pub fn solve(
                 match gmres_result {
                     KrylovResult::Converged(..) | KrylovResult::ZeroRhs => {}
                     KrylovResult::DidNotConverge(it, residual) => {
-                        return Err(OerstedError::ConvergenceFailure {
-                            ctx: ctx_err,
-                            it,
-                            residual,
-                        });
+                        return Err(OerstedError::solver_failure(format!(
+                            "dense solver failed to converge at timestep {}. residual: {:.6e}, iterations: {}",
+                            t, residual, it
+                        )));
                     }
                     other => {
-                        return Err(OerstedError::SolverError {
-                            ctx: ctx_err,
-                            message: format!("{}", other),
-                        });
+                        return Err(OerstedError::solver_failure(other.to_string()));
                     }
                 }
                 Col::from_fn(n, |i| x[i])

@@ -8,7 +8,7 @@ use faer::{
 };
 
 use crate::{
-    check_lengths,
+    OerstedError, check_lengths,
     krylov::{LinearOperator, Preconditioner},
     math::min_and_max,
     mesh::Mesh,
@@ -49,7 +49,11 @@ pub struct TransientOptions {
 /// The entries in `rho_indices` refer to the first element in the mesh that has the
 /// corresponding resistivity value.  
 /// Values of `rho_indices` must be increasing and must be less than the number of elements
-pub fn assemble_r(mesh: &Mesh, rho_values: &[f64], rho_indices: &[usize]) -> Diag<f64> {
+pub fn assemble_r(
+    mesh: &Mesh,
+    rho_values: &[f64],
+    rho_indices: &[usize],
+) -> Result<Diag<f64>, OerstedError> {
     let n_rho = check_lengths!(rho_indices, rho_values);
     let n_el = mesh.n_elems();
 
@@ -59,23 +63,31 @@ pub fn assemble_r(mesh: &Mesh, rho_values: &[f64], rho_indices: &[usize]) -> Dia
     // 3. No resistance index can be greater than the largest index of the elements
     // 4. The index values must be increasing
     // 5. Resistivity values must be positive
-    assert!(n_rho > 0, "No resistivity values provided.");
-    assert!(
-        rho_indices[0] == 0,
-        "First resistivity index value was nonzero."
-    );
-    assert!(
-        rho_indices[n_rho - 1] < n_el,
-        "The last resistivity index will not index the mesh."
-    );
-    assert!(
-        rho_indices.windows(2).all(|w| w[0] < w[1]),
-        "Resistivity indices are not strictly increasing."
-    );
-    assert!(
-        rho_values.iter().all(|&r| r > 0.0),
-        "Resistance value was not greater than 0."
-    );
+    if n_rho < 1 {
+        return Err(OerstedError::invalid_input(
+            "no resistivity values provided",
+        ));
+    }
+    if rho_indices[0] != 0 {
+        return Err(OerstedError::invalid_input(
+            "in `rho_values`: first resistivity index was nonzero",
+        ));
+    }
+    if rho_indices[n_rho - 1] >= n_el {
+        return Err(OerstedError::invalid_input(
+            "in `rho_indices`: last value will not index the mesh",
+        ));
+    }
+    if !rho_indices.windows(2).all(|w| w[0] < w[1]) {
+        return Err(OerstedError::invalid_input(
+            "in `rho_indices`: the index values are not strictly increasing",
+        ));
+    }
+    if !rho_values.iter().all(|&r| r > 0.0) {
+        return Err(OerstedError::invalid_input(
+            "in `rho_values`: a provided resistivity value was not greater than 0",
+        ));
+    }
 
     let mut r = Diag::zeros(n_el);
     let mut j = 0usize; // Material region counter 
@@ -88,7 +100,7 @@ pub fn assemble_r(mesh: &Mesh, rho_values: &[f64], rho_indices: &[usize]) -> Dia
         r[i] = rho_values[j] * mesh.volumes[i];
     }
 
-    r
+    Ok(r)
 }
 
 /// Find nodes to pin using a union-find over all of the nodes:
@@ -595,7 +607,7 @@ mod tests {
         let rho_values = [1.0e-6, 2.0e-7];
         let rho_indices = [0, 1];
         let mesh = Mesh::new(&nodes, &elems);
-        let r = assemble_r(&mesh, &rho_values, &rho_indices);
+        let r = assemble_r(&mesh, &rho_values, &rho_indices).unwrap();
         for i in 0..r.dim() {
             assert_eq!(r[i], mesh.volumes[i] * rho_values[i]);
         }

@@ -378,7 +378,7 @@ pub fn solve(
     // Setup
 
     let g: Vec<(usize, usize, f64)> = assemble_g(mesh, &node_map, n_reduced, &grounded);
-    let r = assemble_r(mesh, rho_values, rho_indices);
+    let r = assemble_r(mesh, rho_values, rho_indices)?;
     let m = BhOperator::new(mesh, n_sectors, &options.octree_settings, &r, dt);
     let mut d = vec![0.0; 3 * n_elem];
     m.diagonal(&mut d);

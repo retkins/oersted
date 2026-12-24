@@ -25,20 +25,20 @@ pub fn solve(
 ) -> Result<(Array1<f64>, Array3<f64>, Array3<f64>, Array3<f64>), OerstedError> {
     // Validate input data
     if nt < 2 {
-        return Err(OerstedError::InvalidInput {
-            name: "transient solver",
-            issue: format!("more than 1 timepoint must be specified. Got: {}", nt),
-        });
+        return Err(OerstedError::InvalidInput(format!(
+            "more than 1 timepoint must be specified. Got: {}",
+            nt
+        )));
     }
     let mesh_shape = (nt, mesh.n_elems(), 3usize);
     for (&arr, name) in [a_ext, b_ext].iter().zip(["a_ext", "b_ext"]) {
         if arr.dim() != mesh_shape {
-            return Err(OerstedError::ShapeMismatch {
-                ctx: "transient solver",
-                name: name.to_string(),
-                expected: mesh_shape,
-                actual: arr.dim(),
-            });
+            return Err(OerstedError::invalid_input(format!(
+                "shape mismatch for `{}`. expected: {:?}, got: {:?}",
+                name,
+                mesh_shape,
+                arr.dim()
+            )));
         }
     }
 

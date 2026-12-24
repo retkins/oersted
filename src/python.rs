@@ -27,18 +27,9 @@ type BoundPyArray2f64<'py> = Bound<'py, PyArray2<f64>>;
 impl From<OerstedError> for PyErr {
     fn from(value: OerstedError) -> Self {
         match value {
-            // Error in user input
-            OerstedError::LengthMismatch { .. }
-            | OerstedError::ShapeMismatch { .. }
-            | OerstedError::InvalidInput { .. } => PyValueError::new_err(value.to_string()),
-            // Solver error
-            OerstedError::SolverError { .. } | OerstedError::ConvergenceFailure { .. } => {
-                PyRuntimeError::new_err(value.to_string())
-            }
-            // File I/O error
-            OerstedError::FileOpenError { .. }
-            | OerstedError::ColNumberChange { .. }
-            | OerstedError::FloatParseError { .. } => PyOSError::new_err(value.to_string()),
+            OerstedError::InvalidInput(msg) => PyValueError::new_err(msg),
+            OerstedError::SolverFailure(msg) => PyRuntimeError::new_err(msg),
+            OerstedError::FileError(msg) => PyOSError::new_err(msg),
         }
     }
 }
@@ -543,7 +534,7 @@ fn transient_solve<'py>(
         octree_settings,
     };
 
-    let result = transient::solve(
+    let (t, j_total, a_total, b_total) = transient::solve(
         &mesh,
         (&rho_values, &rho_indices),
         nt,
@@ -551,17 +542,14 @@ fn transient_solve<'py>(
         &a,
         &b,
         transient_options,
-    );
+    )?;
 
-    match result {
-        Ok((t, j_total, a_total, b_total)) => Ok((
-            PyArray1::from_owned_array(py, t),
-            PyArray3::from_owned_array(py, j_total),
-            PyArray3::from_owned_array(py, a_total),
-            PyArray3::from_owned_array(py, b_total),
-        )),
-        Err(e) => Err(PyErr::from(e)),
-    }
+    Ok((
+        PyArray1::from_owned_array(py, t),
+        PyArray3::from_owned_array(py, j_total),
+        PyArray3::from_owned_array(py, a_total),
+        PyArray3::from_owned_array(py, b_total),
+    ))
 }
 
 //

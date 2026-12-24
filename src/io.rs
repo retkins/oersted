@@ -70,9 +70,8 @@ impl Default for CsvData {
 
 /// Read a csv file and return it as a matrix
 pub fn read_csv(filename: &str, delimiter: char, skiprows: usize) -> Result<CsvData, OerstedError> {
-    let file_data: String = read_to_string(filename).map_err(|_| OerstedError::FileOpenError {
-        filename: filename.to_string(),
-    })?;
+    let file_data: String = read_to_string(filename)
+        .map_err(|_| OerstedError::file_error(format!("could not open file: {}", filename)))?;
 
     let mut data: CsvData = CsvData::new();
     let mut nrows: usize = 0; // number of rows of data
@@ -101,20 +100,22 @@ pub fn read_csv(filename: &str, delimiter: char, skiprows: usize) -> Result<CsvD
             if nrows == 0 {
                 data._ncols += 1;
             }
-            let val: f64 =
-                word.trim()
-                    .parse::<f64>()
-                    .map_err(|_| OerstedError::FloatParseError {
-                        string: word.to_string(),
-                    })?;
+            let val: f64 = word.trim().parse::<f64>().map_err(|_| {
+                OerstedError::file_error(format!(
+                    "while reading file {}: could not parse {} as float",
+                    filename, word
+                ))
+            })?;
             data._data.push(val);
         }
         if data.ncols() != ncols {
-            return Err(OerstedError::ColNumberChange {
-                row: line_number,
-                expected: data.ncols(),
-                actual: ncols,
-            });
+            return Err(OerstedError::file_error(format!(
+                "column number change while parsing file: {}; on line: {}: expected: {}, actual: {}",
+                filename,
+                line_number,
+                data.ncols(),
+                ncols
+            )));
         }
         line_number += 1;
         nrows += 1;
