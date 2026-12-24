@@ -167,8 +167,8 @@ fn calculate_fields<'py>(
         };
 
         let octree: octree::Octree = octree::Octree::new(
-            &_src_nodes,
-            &_src_connectivity,
+            _src_nodes,
+            _src_connectivity,
             jdensity,
             mvectors,
             settings,
@@ -373,7 +373,7 @@ fn mesh_kelvin_force_density<'py>(
     let _nodes = pyarray_to_vec3(nodes);
     let _elements = to_u32x4s(connectivity.as_slice()?);
     let m_field = pyarray_to_vec3(m_field_centroids);
-    let jinvt = gradient::jmatrices(&_nodes, &_elements);
+    let jinvt = gradient::jmatrices(&_nodes, _elements);
 
     let (hx, hy, hz) = pyarray_to_3cols(h_field_nodes);
     let (mut grad_hx, mut grad_hy, mut grad_hz) = (
@@ -382,9 +382,9 @@ fn mesh_kelvin_force_density<'py>(
         vec![Vec3::default(); n_elements],
     );
 
-    let gvectors_x = gradient::gvectors(&_elements, &hx);
-    let gvectors_y = gradient::gvectors(&_elements, &hy);
-    let gvectors_z = gradient::gvectors(&_elements, &hz);
+    let gvectors_x = gradient::gvectors(_elements, &hx);
+    let gvectors_y = gradient::gvectors(_elements, &hy);
+    let gvectors_z = gradient::gvectors(_elements, &hz);
 
     for i in 0..n_elements {
         grad_hx[i] = gradient(&jinvt[i], &gvectors_x[i]);
@@ -522,7 +522,7 @@ fn transient_solve<'py>(
         max_leaf_size: octree_max_leaf_size,
         multipole_order,
         near_field_method,
-        n_threads_requested: n_threads_requested,
+        n_threads_requested,
         batch_size: octree_batch_size as usize,
     };
 
@@ -584,9 +584,7 @@ fn coilset_fields<'py>(
     n_threads_requested: usize,
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
     if currents.len() != r_centers.len() {
-        return Err(PyValueError::new_err(format!(
-            "Number of values of coil currents does not match number of coils."
-        )));
+        return Err(PyValueError::new_err("Number of values of coil currents does not match number of coils.".to_string()));
     }
     let coils = CoilSet::new(&r_centers, &z_centers, &widths, &heights, gl_order);
 
@@ -640,9 +638,7 @@ fn coilset_forces<'py>(
     gl_order: usize,
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
     if currents.len() != r_centers.len() {
-        return Err(PyValueError::new_err(format!(
-            "Number of values of coil currents does not match number of coils."
-        )));
+        return Err(PyValueError::new_err("Number of values of coil currents does not match number of coils.".to_string()));
     }
     let coils = CoilSet::new(&r_centers, &z_centers, &widths, &heights, gl_order);
     let (fr, fz) = coils.forces(&currents);
