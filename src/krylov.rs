@@ -261,7 +261,7 @@ impl KrylovSolver for PcgSolver {
             // Compute r_k^2 and alpha_k
             let den: f64 = dot(&ws.p, &ws.ap);
 
-            if den <= 0.0 {
+            if den.is_nan() | den <= 0.0 {
                 return KrylovResult::Breakdown(i + 1);
             }
             let alpha: f64 = rz / den;
