@@ -1,4 +1,5 @@
 """Operations for magnetic materials"""
+from oersted._validation import check_shape
 
 from oersted import SolverSettings
 
@@ -40,6 +41,8 @@ def demag_solve(
         raise NotImplementedError(
             "Nonlinear materials are not currently supported by the solver."
         )
+
+    check_shape(h_external, "h_external", 2, mesh.centroids.shape)
 
     return magnetization_solve(
         ascontiguousarray(mesh.nodes),

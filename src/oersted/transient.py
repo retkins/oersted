@@ -1,7 +1,7 @@
 """Low frequency time domain (transient) eddy current solver interface for oersted"""
 
 from .solver import DEFAULT_SETTINGS
-
+from ._validation import check_shape
 from .mesh import Mesh
 from numpy import float64
 from numpy.typing import NDArray
@@ -44,11 +44,23 @@ def transient_solve(
 ) -> TransientResults:
     """Solve a low-frequency (time-domain) eddy current problem"""
 
-    assert nt > 1 and tmax > 0.0
-    assert len(rho_values) == len(rho_indices)
-    assert b_ext.ndim == 3 and a_ext.ndim == 3
-    assert b_ext.shape[2] == 3 and a_ext.shape == b_ext.shape
-    assert a_ext.shape == (nt, mesh.num_elems, 3)
+    if nt < 2: 
+        raise ValueError(f"Number of timepoints was less than 2. Got: {nt}")
+
+    if tmax <= 0.0: 
+        raise ValueError(
+            f"Maximum timestep requested was not greater than zero. Got: {tmax}"
+        )
+    
+    if len(rho_values) != len(rho_indices):
+        raise ValueError(
+            "Length of `rho_values` did not match length of `rho_indices`."
+            + f"Got {len(rho_values) and len(rho_indices)}"
+        )
+
+    n_el: int = mesh.num_elems
+    check_shape(b_ext, "b_ext", 3, (nt, n_el, 3))
+    check_shape(a_ext, "b_ext", 3, (nt, n_el, 3))
 
     octree_element_integration = settings.integration == "element"
     if cyclic is None:
