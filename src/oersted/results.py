@@ -176,7 +176,7 @@ def torque(
             "Shape of `j_density` did not match shape of `b_field`. "
             + f"Got: {j_density.shape} and {b_field.shape}"
         )
-    if j_density.shape[-2:] != (mesh.num_elems, 3): 
+    if j_density.shape[-2:] != (mesh.num_elems, 3):
         raise ValueError(
             "Number of provided field results did not match number of mesh centroids. "
             + f"Got {j_density.shape[-2:]} but expected {mesh.num_elems} elements"
@@ -185,7 +185,7 @@ def torque(
     if centroid is None:
         centroid = zeros(3)
 
-    check_shape(centroid, "centroid", 1,(3,))
+    check_shape(centroid, "centroid", 1, (3,))
 
     f = cross(j_density, b_field) * mesh.volumes[:, newaxis]
     t = cross(mesh.centroids - centroid, f)

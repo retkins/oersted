@@ -1,4 +1,5 @@
 """Operations for magnetic materials"""
+
 from oersted._validation import check_shape
 
 from oersted import SolverSettings

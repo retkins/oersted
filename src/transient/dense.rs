@@ -184,8 +184,7 @@ pub fn solve(
                     other => {
                         return Err(OerstedError::solver_failure(format!(
                             "solver failure at timestep {}: {}",
-                            t,
-                            other
+                            t, other
                         )));
                     }
                 }

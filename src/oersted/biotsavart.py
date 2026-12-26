@@ -1,4 +1,5 @@
 """Magnetic field calculation routines"""
+
 from oersted._validation import check_shape
 
 from numpy import float64, uint32, ascontiguousarray
@@ -53,7 +54,7 @@ def _check_inputs(
         check_shape(magnetization, "magnetization", 2, src_mesh.centroids.shape)
         src_vectors = ascontiguousarray(magnetization, dtype=float64)
         source_vector_type = _SourceVectorType.MAGNETIZATION
-    
+
     if targets.ndim != 2 or targets.shape[1] != 3:
         raise ValueError(f"Target array must be N x 3, received {targets.shape}")
 

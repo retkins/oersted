@@ -71,7 +71,7 @@ class SolverSettings:
             raise ValueError(
                 f"Number of cpu threads must be greater than 1, got `{self.n_threads}`"
             )
-    
+
         if self.theta < 0.0:
             raise ValueError(f"theta must be >= 0, got {self.theta}")
         if self.max_leaf_size < 1:
@@ -79,10 +79,11 @@ class SolverSettings:
         if self.multipole_order not in get_args(MultipoleOrder):
             raise ValueError(
                 f"Multipole order must be one of {get_args(MultipoleOrder)}, "
-                + f"got: {self.multipole_order}")
-        if self.batch_size <= 0: 
-                raise ValueError(f"Batch size must be > 0, got: {self.batch_size}")
-        
+                + f"got: {self.multipole_order}"
+            )
+        if self.batch_size <= 0:
+            raise ValueError(f"Batch size must be > 0, got: {self.batch_size}")
+
         if self.max_iterations < 1:
             raise ValueError(
                 f"Max solver iterations must be >= 1, got `{self.max_iterations}"
@@ -102,6 +103,7 @@ class SolverSettings:
                 "Transient solver method must be one of "
                 + f"{get_args(TransientMethod)}, got: {self.transient_method}"
             )
+
     def expansion_order(self) -> int:
         if self.multipole_order == "dipole":
             return 1

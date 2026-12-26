@@ -164,7 +164,7 @@ class CoilSet:
         currents = ascontiguousarray(currents, dtype=float64)
         n: int = self.num_coils()
         check_shape(currents, "currents", 1, (n,))
-        check_shape_nxm(targets, "targets", 3 )
+        check_shape_nxm(targets, "targets", 3)
 
         return coilset_fields(
             self.r_centers,
@@ -194,7 +194,7 @@ class CoilSet:
         currents = ascontiguousarray(currents, dtype=float64)
         n: int = self.num_coils()
         check_shape(currents, "currents", 1, (n,))
-        check_shape_nxm(targets, "targets", 3 )
+        check_shape_nxm(targets, "targets", 3)
 
         return coilset_fields(
             self.r_centers,
@@ -222,7 +222,7 @@ class CoilSet:
             (T) (N,3) array of magnetic flux density (Bx, By, Bz) at each target point
         """
 
-        check_shape_nxm(targets, "targets", 3 )
+        check_shape_nxm(targets, "targets", 3)
         return MU0 * self.h_field(currents, targets, n_threads=n_threads)
 
     def forces(self, currents: Sequence[float] | NDArray[float64]) -> NDArray[float64]:
@@ -236,7 +236,6 @@ class CoilSet:
         currents = ascontiguousarray(currents, dtype=float64)
         n: int = self.num_coils()
         check_shape(currents, "currents", 1, (n,))
-        
 
         return coilset_forces(
             self.r_centers,

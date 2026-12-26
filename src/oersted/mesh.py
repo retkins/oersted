@@ -32,7 +32,7 @@ class SurfaceMesh:
     def __init__(self, nodes: NDArray[float64], faces: NDArray[uint32]):
         check_shape_nxm(nodes, "nodes", 3)
         check_shape_nxm(faces, "faces", 3)
-            
+
         self._nodes = nodes
         self._faces = faces
 

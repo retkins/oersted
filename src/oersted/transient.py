@@ -44,14 +44,14 @@ def transient_solve(
 ) -> TransientResults:
     """Solve a low-frequency (time-domain) eddy current problem"""
 
-    if nt < 2: 
+    if nt < 2:
         raise ValueError(f"Number of timepoints was less than 2. Got: {nt}")
 
-    if tmax <= 0.0: 
+    if tmax <= 0.0:
         raise ValueError(
             f"Maximum timestep requested was not greater than zero. Got: {tmax}"
         )
-    
+
     if len(rho_values) != len(rho_indices):
         raise ValueError(
             "Length of `rho_values` did not match length of `rho_indices`."
