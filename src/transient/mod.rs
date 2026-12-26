@@ -25,9 +25,16 @@ pub fn solve(
 ) -> Result<(Array1<f64>, Array3<f64>, Array3<f64>, Array3<f64>), OerstedError> {
     // Validate input data
     if nt < 2 {
-        return Err(OerstedError::InvalidInput(format!(
+        return Err(OerstedError::invalid_input(format!(
             "more than 1 timepoint must be specified. Got: {}",
             nt
+        )));
+    }
+
+    if tmax <= 0.0 {
+        return Err(OerstedError::invalid_input(format!(
+            "maximum time was not greater than 0. Got: {}",
+            tmax
         )));
     }
     let mesh_shape = (nt, mesh.n_elems(), 3usize);

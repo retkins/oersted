@@ -70,7 +70,7 @@ pub fn assemble_r(
     }
     if rho_indices[0] != 0 {
         return Err(OerstedError::invalid_input(
-            "in `rho_values`: first resistivity index was nonzero",
+            "in `rho_indices`: first resistivity index was nonzero",
         ));
     }
     if rho_indices[n_rho - 1] >= n_el {
@@ -167,17 +167,33 @@ pub fn find_cyclic_nodes(
     (theta_low, theta_high): (f64, f64),
     (tol_distance, tol_angle): (f64, f64),
     verbose: bool,
-) -> (Vec<usize>, usize) {
-    let theta_total = theta_high - theta_low;
-    assert!((theta_total * n_sectors as f64 - 2.0 * PI).abs() < tol_angle);
+) -> Result<(Vec<usize>, usize), OerstedError> {
+    let theta_total: f64 = theta_high - theta_low;
+    let expected_angle: f64 = 2.0 * PI / n_sectors as f64;
+    if (theta_total - expected_angle).abs() > tol_angle {
+        return Err(OerstedError::invalid_input(format!(
+            "cyclic angle mismatch: expected {} sectors each of {:.6} radians; found: {:.6} radians",
+            n_sectors, theta_total, expected_angle
+        )));
+    }
 
     // Theta coordinate (r-theta-z space) of each node location; check that
     // the node coordinates fall within the angular extent specified
     let r: Vec<f64> = mesh.nodes.iter().map(|p| p[1].hypot(p[0])).collect();
     let theta: Vec<f64> = mesh.nodes.iter().map(|p| p[1].atan2(p[0])).collect();
     let (min_theta, max_theta) = min_and_max(&theta).unwrap();
-    assert!(min_theta >= theta_low - tol_angle);
-    assert!(max_theta <= theta_high + tol_angle);
+    if min_theta < theta_low - tol_angle {
+        return Err(OerstedError::invalid_input(format!(
+            "found node outside cyclic boundary; low angle: {:.6} rad, node location: {:.6} rad",
+            theta_low, min_theta
+        )));
+    }
+    if max_theta > theta_high + tol_angle {
+        return Err(OerstedError::invalid_input(format!(
+            "found node outside cyclic boundary; high angle: {:.6} rad, node location: {:.6} rad",
+            theta_high, max_theta
+        )));
+    }
 
     // Compute the nodes on each cut boundary face. Nodes must be some distance away
     // from the cyclic axis to be included in the cut boundary set
@@ -187,11 +203,15 @@ pub fn find_cyclic_nodes(
     let high: Vec<usize> = (0..mesh.nodes.len())
         .filter(|&i| (theta[i] - theta_high).abs() < tol_angle && r[i] > tol_distance)
         .collect();
-    assert_eq!(
-        low.len(),
-        high.len(),
-        "Cut cyclic boundary faces do not have matching node counts."
-    );
+
+    if low.len() != high.len() {
+        return Err(OerstedError::invalid_input(format!(
+            "cyclic node mismatch; found {} high nodes and {} low nodes",
+            high.len(),
+            low.len()
+        )));
+    }
+
     let n_pairs: usize = low.len();
 
     // Compute matching pairs by comparing nodes on the high face with those on the low face
@@ -204,15 +224,33 @@ pub fn find_cyclic_nodes(
         for (k, &l) in low.iter().enumerate() {
             let (lr, lz) = rz(&mesh.nodes[l]);
             if (hr - lr).abs() < tol_distance && (hz - lz).abs() < tol_distance {
-                assert!(
-                    found.is_none(),
-                    "High node {h} matches more than one low node.",
-                );
+                if found.is_some() {
+                    return Err(OerstedError::invalid_input(format!(
+                        "high node {} matches more than one low node",
+                        h
+                    )));
+                }
                 found = Some(k);
             }
         }
-        let k = found.unwrap_or_else(|| panic!("High node {h} has no low-face match."));
-        assert!(!used[k], "Low node {} was matched twice.", low[k]);
+
+        let k = match found {
+            Some(v) => v,
+            None => {
+                return Err(OerstedError::invalid_input(format!(
+                    "high node {} has no low-face match",
+                    h
+                )));
+            }
+        };
+
+        if used[k] {
+            return Err(OerstedError::invalid_input(format!(
+                "low node {} was matched twice",
+                low[k]
+            )));
+        }
+
         used[k] = true;
         pairs.push((low[k], h));
     }
@@ -244,7 +282,7 @@ pub fn find_cyclic_nodes(
         println!("{} matching cyclic node pairs found.", n_pairs);
     }
 
-    (node_map, n_reduced)
+    Ok((node_map, n_reduced))
 }
 
 // Compute rz coordinates on a point
@@ -300,7 +338,7 @@ pub fn assemble_l(
     n_el: usize,
     n_reduced: usize,
     grounded: &[usize],
-) -> SparseColMat<usize, f64> {
+) -> Result<SparseColMat<usize, f64>, OerstedError> {
     // G is size `3*n_el x n_reduced`, sparse
     // L is square and size `n_reduced`, sparse
 
@@ -347,7 +385,11 @@ pub fn assemble_l(
         .fold((0.0, 0usize), |(s, n), i| (s + diag[i], n + 1));
     let pin_val = if n > 0 { sum / n as f64 } else { 1.0 };
 
-    assert!(pin_val > 0.0 && pin_val.is_finite());
+    if pin_val <= 0.0 || !pin_val.is_finite() {
+        return Err(OerstedError::solver_failure(
+            "failed to pin nodes during boundary condition application",
+        ));
+    }
 
     for &g in grounded {
         triplets.push(Triplet {
@@ -357,7 +399,8 @@ pub fn assemble_l(
         });
     }
 
-    SparseColMat::try_new_from_triplets(n_reduced, n_reduced, &triplets).unwrap()
+    SparseColMat::try_new_from_triplets(n_reduced, n_reduced, &triplets)
+        .map_err(|_| OerstedError::solver_failure("failed to create nodal graph laplacian"))
 }
 
 /// Operator for the Projected Preconditioned Conjugate Gradient method
@@ -382,17 +425,17 @@ impl Projector {
         d_inv: &[f64],
         n_el: usize,
         n_reduced: usize,
-    ) -> Self {
+    ) -> Result<Self, OerstedError> {
         // Compute L^-1 by perform a sparse Cholesky solve
         let l_chol: Llt<usize, f64> = l
             .sp_cholesky(Side::Lower)
-            .expect("L not SPD after gauge pinning");
+            .map_err(|_| OerstedError::solver_failure("L not SPD after gauge pinning"))?;
 
         // Create temporary workspaces for apply() functions
         let y_el = vec![0.0; 3 * n_el];
         let y_n = vec![0.0; n_reduced];
 
-        Self {
+        Ok(Self {
             l_chol,
             g: g.to_vec(),
             d_inv: d_inv.to_vec(),
@@ -400,7 +443,7 @@ impl Projector {
             y_n: RefCell::new(y_n),
             n_el,
             n_reduced,
-        }
+        })
     }
 
     /// Project onto a vector `v`:
@@ -606,7 +649,7 @@ mod tests {
         let elems: [[u32; 4]; 2] = [[0, 1, 2, 3], [0, 1, 2, 4]];
         let rho_values = [1.0e-6, 2.0e-7];
         let rho_indices = [0, 1];
-        let mesh = Mesh::new(&nodes, &elems);
+        let mesh = Mesh::new(&nodes, &elems).unwrap();
         let r = assemble_r(&mesh, &rho_values, &rho_indices).unwrap();
         for i in 0..r.dim() {
             assert_eq!(r[i], mesh.volumes[i] * rho_values[i]);

@@ -166,13 +166,8 @@ fn calculate_fields<'py>(
             batch_size: batch_size as usize,
         };
 
-        let octree: octree::Octree = octree::Octree::new(
-            _src_nodes,
-            _src_connectivity,
-            jdensity,
-            mvectors,
-            settings,
-        );
+        let octree: octree::Octree =
+            octree::Octree::new(_src_nodes, _src_connectivity, jdensity, mvectors, settings)?;
 
         octree.compute_fields((&x, &y, &z), (&mut fx, &mut fy, &mut fz), fields, source);
     } else {
@@ -255,7 +250,7 @@ fn magnetization_solve<'py>(
         under_relaxation_factor,
         octree_settings,
         verbose,
-    );
+    )?;
 
     Ok((
         vec3s_to_pyarray(py, m_out),
@@ -298,7 +293,7 @@ fn mesh_volumes<'py>(
         to_vec3s(nodes.as_slice()?),
         to_u32x4s(connectivity.as_slice()?),
         &mut out,
-    );
+    )?;
     Ok(PyArray1::from_vec(py, out))
 }
 
@@ -482,7 +477,7 @@ fn transient_solve<'py>(
     let mesh = mesh::Mesh::new(
         to_vec3s(nodes.as_slice()?),
         to_u32x4s(connectivity.as_slice()?),
-    );
+    )?;
 
     let a = a_ext.as_array().to_owned();
     let b = b_ext.as_array().to_owned();
@@ -584,7 +579,9 @@ fn coilset_fields<'py>(
     n_threads_requested: usize,
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
     if currents.len() != r_centers.len() {
-        return Err(PyValueError::new_err("Number of values of coil currents does not match number of coils.".to_string()));
+        return Err(PyValueError::new_err(
+            "Number of values of coil currents does not match number of coils.".to_string(),
+        ));
     }
     let coils = CoilSet::new(&r_centers, &z_centers, &widths, &heights, gl_order);
 
@@ -638,7 +635,9 @@ fn coilset_forces<'py>(
     gl_order: usize,
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
     if currents.len() != r_centers.len() {
-        return Err(PyValueError::new_err("Number of values of coil currents does not match number of coils.".to_string()));
+        return Err(PyValueError::new_err(
+            "Number of values of coil currents does not match number of coils.".to_string(),
+        ));
     }
     let coils = CoilSet::new(&r_centers, &z_centers, &widths, &heights, gl_order);
     let (fr, fz) = coils.forces(&currents);

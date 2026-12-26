@@ -70,7 +70,7 @@ impl<'a> BhOperator<'a> {
         settings: &OctreeSettings,
         r: &Diag<f64>,
         dt: f64,
-    ) -> Self {
+    ) -> Result<Self, OerstedError> {
         let n_elems_in_sector = mesh.n_elems();
         let n_nodes_in_sector = mesh.n_nodes();
         let sector_angle = 2.0 * PI / n_sectors as f64;
@@ -108,14 +108,14 @@ impl<'a> BhOperator<'a> {
         // Targets in the explicitly modelled sector
         let targets = vec3_to_3vec(&mesh.centroids);
 
-        Self {
+        Ok(Self {
             octree: RefCell::new(Octree::new(
                 &nodes,
                 &connectivity,
                 Some(&jdensity),
                 None,
                 *settings,
-            )),
+            )?),
             n_sectors,
             sector_angle,
             sector_mesh: mesh,
@@ -126,7 +126,7 @@ impl<'a> BhOperator<'a> {
             diag_a: Self::build_diagonal(mesh, r, dt, n_sectors),
             dt,
             targets,
-        }
+        })
     }
 
     // Update current density values by receiving jdensity for the sector under
@@ -351,7 +351,7 @@ pub fn solve(
             (c.low_angle, c.high_angle),
             (c.atol_distance, c.atol_angle),
             options.verbose,
-        ),
+        )?,
         None => ((0..mesh.n_nodes()).collect(), mesh.n_nodes()),
     };
 
@@ -379,12 +379,12 @@ pub fn solve(
 
     let g: Vec<(usize, usize, f64)> = assemble_g(mesh, &node_map, n_reduced, &grounded);
     let r = assemble_r(mesh, rho_values, rho_indices)?;
-    let m = BhOperator::new(mesh, n_sectors, &options.octree_settings, &r, dt);
+    let m = BhOperator::new(mesh, n_sectors, &options.octree_settings, &r, dt).unwrap();
     let mut d = vec![0.0; 3 * n_elem];
     m.diagonal(&mut d);
     let d_inv: Vec<f64> = d.iter().map(|x| 1.0 / x).collect();
-    let l = assemble_l(&g, &d, n_elem, n_reduced, &grounded);
-    let projector = Projector::new(&l, &g, &d_inv, n_elem, n_reduced);
+    let l = assemble_l(&g, &d, n_elem, n_reduced, &grounded)?;
+    let projector = Projector::new(&l, &g, &d_inv, n_elem, n_reduced)?;
     let n = 3 * n_elem;
     let operator = ProjectedOperator::new(&m, &projector, RefCell::new(vec![0.0; n]));
     let preconditioner = ProjectedPreconditioner::new(&projector, &d_inv);
@@ -430,13 +430,20 @@ pub fn solve(
         projector.project(&mut j0);
 
         match pcg.solve(&mut ws, &operator, &preconditioner, &j0, &f, &mut j_new) {
-            KrylovResult::Converged(i, r) => {
+            KrylovResult::Converged(it, res) => {
                 if options.verbose {
-                    println!("Timestep {t} converged in {i} iterations with residual: {r:.6e}");
+                    println!(
+                        "solver converged at timestep: {}; residual: {:.6e}, iterations: {}",
+                        t, res, it
+                    );
                 }
             }
-            KrylovResult::ZeroRhs => {}
-            other => panic!("Timestep {t}: {other}"),
+
+            other => {
+                if let Some(e) = other.as_err(t) {
+                    return Err(e);
+                }
+            }
         }
 
         for c in 0..3 {

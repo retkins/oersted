@@ -3,7 +3,7 @@
 use std::fmt::Display;
 
 use crate::{
-    check_lengths,
+    OerstedError, check_lengths,
     math::{axpy, aypx, dot, mag},
 };
 
@@ -109,6 +109,30 @@ impl Display for KrylovResult {
             KrylovResult::Stagnated(i, best) => {
                 write!(f, "Stagnated at iteration {i} with best residual: {best}.")
             }
+        }
+    }
+}
+
+impl KrylovResult {
+    pub fn as_err(&self, t: usize) -> Option<OerstedError> {
+        match self {
+            KrylovResult::Converged(..) => None,
+            KrylovResult::DidNotConverge(it, res) => Some(OerstedError::solver_failure(format!(
+                "bh solver failed to converge at timestep {}. residual: {:.6e}, iterations: {}",
+                t, res, it
+            ))),
+            KrylovResult::Breakdown(it) => Some(OerstedError::solver_failure(format!(
+                "bh solver experienced breakdown at timestep {} with iterations: {}",
+                t, it
+            ))),
+            KrylovResult::Stagnated(it, res) => Some(OerstedError::solver_failure(format!(
+                "solver stagnated at timestep {}; residual: {:.6e}, iterations: {}",
+                t, res, it
+            ))),
+            KrylovResult::ZeroUnknowns => {
+                Some(OerstedError::solver_failure("solver error: zero unknowns"))
+            }
+            KrylovResult::ZeroRhs => None,
         }
     }
 }

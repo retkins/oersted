@@ -7,6 +7,7 @@
 //! * Require iteration and therefore benefit from non-trivial solver techniques
 
 use crate::{
+    OerstedError,
     biotsavart::{IntegrationMethod, RequestedField, SourceVectors, calculate_fields},
     octree::{Octree, OctreeSettings, Source},
     types::Vec3,
@@ -47,7 +48,7 @@ pub fn magnetization_solve(
     under_relaxation_factor: f64,
     octree_settings: Option<OctreeSettings>,
     verbose: bool,
-) {
+) -> Result<(), OerstedError> {
     let n_centroids: usize = centroids.0.len();
 
     // Initialize memory for results
@@ -60,8 +61,10 @@ pub fn magnetization_solve(
         *mvector = Vec3([h_ext.0[i], h_ext.1[i], h_ext.2[i]]) * chi;
     }
 
-    let mut octree =
-        octree_settings.map(|s| Octree::new(nodes, connectivity, None, Some(mvectors), s));
+    let mut octree: Option<Octree> = match octree_settings {
+        Some(s) => Some(Octree::new(nodes, connectivity, None, Some(mvectors), s)?),
+        None => None,
+    };
 
     for it in 0..max_iterations {
         // Dispatch over solver method to compute the current iteration of the demag field
@@ -92,10 +95,11 @@ pub fn magnetization_solve(
             let my_new: f64 = chi * (hy[i] + h_ext.1[i]);
             let mz_new: f64 = chi * (hz[i] + h_ext.2[i]);
 
-            // TODO: change to error return
-            assert!(mx_new.is_finite());
-            assert!(my_new.is_finite());
-            assert!(mz_new.is_finite());
+            if !mx_new.is_finite() || !my_new.is_finite() || !mz_new.is_finite() {
+                return Err(OerstedError::solver_failure(
+                    "magnetization solver breakdown: value of m was not finite",
+                ));
+            }
 
             let mx_change: f64 = (mvectors[i][0] - mx_new).abs();
             let my_change: f64 = (mvectors[i][1] - my_new).abs();
@@ -124,7 +128,10 @@ pub fn magnetization_solve(
             hz.fill(0.0);
         } else {
             // TODO: return an error
-            panic!("Magnetization solve did not converge in the specified number of iterations");
+            return Err(OerstedError::solver_failure(format!(
+                "magnetization solver failed to converge. residual: {:.6e}, iterations: {}",
+                max_change, it
+            )));
         }
     }
 
@@ -134,4 +141,6 @@ pub fn magnetization_solve(
         hy[i] += h_ext.1[i];
         hz[i] += h_ext.2[i];
     }
+
+    Ok(())
 }

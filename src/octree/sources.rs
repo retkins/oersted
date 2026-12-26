@@ -1,8 +1,8 @@
 use crate::{
+    OerstedError,
     math::{sort_by_indices, sphere_radius},
     mesh,
-    octree::bbox::BoundingBox,
-    octree::node::encode,
+    octree::{bbox::BoundingBox, node::encode},
     types::Vec3,
 };
 
@@ -74,7 +74,7 @@ pub fn sort_sources(
     jdensity: Option<&[Vec3]>,
     mvectors: Option<&[Vec3]>,
     max_depth: u8,
-) -> (Vec<u64>, BoundingBox, Sources) {
+) -> Result<(Vec<u64>, BoundingBox, Sources), OerstedError> {
     let n_sources: usize = connectivity.len();
 
     // Compute bounding box and morton codes
@@ -101,7 +101,7 @@ pub fn sort_sources(
     // Volumes are naturally already sorted at this stage
     sort_by_indices(&mut centroids, &mut scratch_vec3, &sorted_to_unsorted);
     let mut volumes: Vec<f64> = vec![0.0; n_sources];
-    mesh::volumes(nodes, &connectivity_sorted, &mut volumes);
+    mesh::volumes(nodes, &connectivity_sorted, &mut volumes)?;
     for &v in &volumes {
         assert!(v > 0.0);
     }
@@ -138,5 +138,5 @@ pub fn sort_sources(
         sorted_to_unsorted,
     };
 
-    (codes, bbox, sources)
+    Ok((codes, bbox, sources))
 }

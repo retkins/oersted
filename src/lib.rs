@@ -62,6 +62,10 @@ pub fn get_nthreads(nthreads_requested: u32) -> usize {
 }
 
 /// Chunk targets for parallel evaluation
+///
+/// # Panics
+/// Panics if either `chunk_size = 0` or if the array lengths are empty or not equal in
+/// length to each other.
 pub fn par_chunks<'a>(
     x: &'a [f64],
     y: &'a [f64],

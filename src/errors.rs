@@ -2,7 +2,7 @@
 
 use std::{error::Error, fmt};
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum OerstedError {
     InvalidInput(String),
     SolverFailure(String),

@@ -182,7 +182,11 @@ pub fn solve(
                         )));
                     }
                     other => {
-                        return Err(OerstedError::solver_failure(other.to_string()));
+                        return Err(OerstedError::solver_failure(format!(
+                            "solver failure at timestep {}: {}",
+                            t,
+                            other
+                        )));
                     }
                 }
                 Col::from_fn(n, |i| x[i])

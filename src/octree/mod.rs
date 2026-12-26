@@ -1,6 +1,7 @@
 //! Interaction-list implementation of the Barnes-Hut algorithm
 
 use crate::{
+    OerstedError,
     biotsavart::{
         IntegrationMethod, Kernel, RequestedField,
         SourceVectors::{self, CurrentDensity, Magnetization},
@@ -81,11 +82,11 @@ impl Octree {
         jdensity: Option<&[Vec3]>,
         mvectors: Option<&[Vec3]>,
         settings: OctreeSettings,
-    ) -> Self {
+    ) -> Result<Self, OerstedError> {
         let max_depth: u8 = 21;
 
         let (codes, bbox, sources) =
-            sort_sources(nodes, connectivity, jdensity, mvectors, max_depth);
+            sort_sources(nodes, connectivity, jdensity, mvectors, max_depth)?;
 
         let topology: Topology = build_topology(&codes, &bbox, max_depth, settings.max_leaf_size);
 
@@ -108,7 +109,7 @@ impl Octree {
             octree.update_magnetization(m, recompute_centers);
         }
 
-        octree
+        Ok(octree)
     }
 
     // Update the stored current density source information in the tree
@@ -381,7 +382,8 @@ mod tests {
             None,
             None,
             OctreeSettings::default(),
-        );
+        )
+        .unwrap();
         println!("{:?}", tree.topology);
 
         let mut targets: (Vec<f64>, Vec<f64>, Vec<f64>) = (Vec::new(), Vec::new(), Vec::new());
