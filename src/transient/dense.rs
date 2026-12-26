@@ -12,7 +12,7 @@ use faer::{
 use ndarray::{Array1, Array3};
 
 use crate::{
-    MU0,
+    MU0, OerstedError,
     biotsavart::{IntegrationMethod, SourceVectors, a_field, h_field},
     krylov::{GmresSolver, KrylovResult, KrylovSolver, MatrixOperator, Preconditioner, Workspace},
     mesh::Mesh,
@@ -50,10 +50,11 @@ pub fn solve(
     a_ext: &Array3<f64>,
     b_ext: &Array3<f64>,
     options: TransientOptions,
-) -> (Array1<f64>, Array3<f64>, Array3<f64>, Array3<f64>) {
+) -> Result<(Array1<f64>, Array3<f64>, Array3<f64>, Array3<f64>), OerstedError> {
     if options.cyclic.is_some() {
-        // TODO: return error
-        panic!("Cyclic solves are not supported for the dense solver.");
+        return Err(OerstedError::invalid_input(
+            "cyclic boundary conditions are not supported for the dense solver",
+        ));
     }
 
     let n_elem: usize = mesh.n_elems();
@@ -76,7 +77,7 @@ pub fn solve(
         println!("Assembling matrices");
     }
 
-    let r = assemble_r(mesh, rho_values, rho_indices);
+    let r = assemble_r(mesh, rho_values, rho_indices)?;
     let grounded: Vec<usize> = find_pin_nodes(&mesh.connectivity, mesh.n_nodes(), options.verbose);
     let node_map: Vec<usize> = (0..mesh.n_nodes()).collect();
     let g: Triplets = assemble_g(mesh, &node_map, mesh.n_nodes(), &grounded);
@@ -112,8 +113,11 @@ pub fn solve(
         TransientSolver::DenseIterative => {
             ws.reset(n, gmres.max_iterations);
         }
-        // TODO: return error
-        _ => panic!("Error! Incorrect solver options selected!"),
+        _ => {
+            return Err(OerstedError::invalid_input(
+                "Running dense solver, but another solver was selected instead",
+            ));
+        }
     };
 
     // Buffers reused at every step: rhs, J^k, (M/dt)*J^k
@@ -171,9 +175,17 @@ pub fn solve(
 
                 match gmres_result {
                     KrylovResult::Converged(..) | KrylovResult::ZeroRhs => {}
+                    KrylovResult::DidNotConverge(it, residual) => {
+                        return Err(OerstedError::solver_failure(format!(
+                            "dense solver failed to converge at timestep {}. residual: {:.6e}, iterations: {}",
+                            t, residual, it
+                        )));
+                    }
                     other => {
-                        // TODO: return error
-                        panic!("{}", other);
+                        return Err(OerstedError::solver_failure(format!(
+                            "solver failure at timestep {}: {}",
+                            t, other
+                        )));
                     }
                 }
                 Col::from_fn(n, |i| x[i])
@@ -226,7 +238,7 @@ pub fn solve(
         h_self.fill(0.0);
     }
 
-    (time, j, a, b)
+    Ok((time, j, a, b))
 }
 
 // Assemble the inductance matrix M

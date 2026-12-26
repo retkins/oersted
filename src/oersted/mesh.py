@@ -10,6 +10,7 @@ from ._oersted import (
     mesh_surface_faces,
     mesh_surface_face_properties,
 )
+from ._validation import check_shape, check_shape_nxm
 from pathlib import Path
 
 
@@ -29,8 +30,9 @@ class SurfaceMesh:
     _areas: NDArray[float64] | None
 
     def __init__(self, nodes: NDArray[float64], faces: NDArray[uint32]):
-        assert nodes.shape[1] == 3
-        assert faces.shape[1] == 3
+        check_shape_nxm(nodes, "nodes", 3)
+        check_shape_nxm(faces, "faces", 3)
+
         self._nodes = nodes
         self._faces = faces
 
@@ -109,10 +111,8 @@ class Mesh:
     _surface: SurfaceMesh | None
 
     def __init__(self, nodes: NDArray[float64], connectivity: NDArray[uint32]):
-        assert len(nodes.shape) == 2
-        assert nodes.shape[1] == 3
-        assert len(connectivity.shape) == 2
-        assert connectivity.shape[1] == 4
+        check_shape_nxm(nodes, "nodes", 3)
+        check_shape_nxm(connectivity, "connectivity", 4)
         self._nodes = nodes
         self._connectivity = connectivity
 
@@ -129,7 +129,7 @@ class Mesh:
 
     @nodes.setter
     def nodes(self, new_nodes: NDArray[float64]):
-        assert self._nodes.shape == new_nodes.shape
+        check_shape(new_nodes, "new_nodes", 2, self._nodes.shape)
         self._nodes = new_nodes
 
     @property
@@ -312,7 +312,7 @@ def plot_mesh(
         factor = vector_scale
 
     if centroids is not None and vectors is not None:
-        assert centroids.shape == vectors.shape
+        check_shape(vectors, "vectors", 2, centroids.shape)
         arrow_mesh = pv.PolyData(centroids)
         arrow_mesh["vectors"] = vectors
         arrow_mesh["magnitude"] = np.linalg.norm(vectors, axis=1)
@@ -444,6 +444,15 @@ def find_periodic_faces(
                 high.append(hs)
                 break
 
-    assert len(low) == len(high)
-    assert len(low) > 0
+    if len(low) != len(high):
+        raise ValueError(
+            "Number of faces on low and high cut boundarys does not match. "
+            + f"Found low = {len(low)}, high = {len(high)}"
+        )
+
+    if len(low) < 1:
+        raise ValueError(
+            f"Number of periodic faces was not greater than zero. Found: {len(low)}"
+            + f"with `n_sectors = {n_sectors}`"
+        )
     return low, high

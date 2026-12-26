@@ -1,5 +1,7 @@
 """Magnetic field calculation routines"""
 
+from oersted._validation import check_shape
+
 from numpy import float64, uint32, ascontiguousarray
 from numpy.typing import NDArray
 
@@ -44,25 +46,15 @@ def _check_inputs(
             "Ambiguous request: both source jdensity and magnetization provided"
         )
     if jdensity is not None:
-        if jdensity.shape[0] != src_mesh.num_elems:
-            raise ValueError(
-                f"Array for jdensity has shape {jdensity.shape} but "
-                f"mesh centroids array has shape ({src_mesh.num_elems}, 3)"
-            )
-
+        check_shape(jdensity, "jdensity", 2, src_mesh.centroids.shape)
         src_vectors = ascontiguousarray(jdensity, dtype=float64)
         source_vector_type = _SourceVectorType.CURRENT_DENSITY
 
     if magnetization is not None:
-        if magnetization.shape[0] != src_mesh.num_elems:
-            raise ValueError(
-                f"Array for magnetization has shape "
-                f"{magnetization.shape} but mesh centroids array has shape"
-                f"({src_mesh.num_elems}, 3)"
-            )
-
+        check_shape(magnetization, "magnetization", 2, src_mesh.centroids.shape)
         src_vectors = ascontiguousarray(magnetization, dtype=float64)
         source_vector_type = _SourceVectorType.MAGNETIZATION
+
     if targets.ndim != 2 or targets.shape[1] != 3:
         raise ValueError(f"Target array must be N x 3, received {targets.shape}")
 
