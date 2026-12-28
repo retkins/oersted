@@ -275,7 +275,7 @@ fn mesh_centroids<'py>(
         to_vec3s(nodes.as_slice()?),
         to_u32x4s(connectivity.as_slice()?),
         to_vec3s_mut(&mut out),
-    );
+    )?;
 
     PyArray1::from_vec(py, out).reshape([n_centroids, 3])
 }
@@ -495,13 +495,13 @@ fn transient_solve<'py>(
 
     let cyclic_options: Option<CyclicOptions> = match cyclic_n_sectors {
         1 => None,
-        _ => Some(CyclicOptions {
-            n_sectors: cyclic_n_sectors,
-            low_angle: cyclic_low_angle,
-            high_angle: cyclic_high_angle,
-            atol_distance: cyclic_atol_dist,
-            atol_angle: cyclic_atol_angle,
-        }),
+        _ => Some(CyclicOptions::new(
+            cyclic_n_sectors,
+            cyclic_low_angle,
+            cyclic_high_angle,
+            cyclic_atol_dist,
+            cyclic_atol_angle,
+        )?),
     };
 
     let near_field_method = if octree_element_integration {

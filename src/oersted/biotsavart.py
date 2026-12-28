@@ -2,7 +2,7 @@
 
 from oersted._validation import check_shape
 
-from numpy import float64, uint32, ascontiguousarray
+from numpy import float64, uint32, ascontiguousarray, zeros
 from numpy.typing import NDArray
 
 # Create bindings for calculation engine written in Rust
@@ -87,6 +87,9 @@ def _evaluate_fields(
     src_nodes, src_connectivity, targets, src_vectors, source_vector_type = (
         _check_inputs(src_mesh, targets, jdensity, magnetization)
     )
+    if targets.shape[0] == 0:
+        return zeros((0, 3))
+
     element_integration, use_octree = _solver_args(settings)
 
     return calculate_fields(

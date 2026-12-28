@@ -118,15 +118,15 @@ impl KrylovResult {
         match self {
             KrylovResult::Converged(..) => None,
             KrylovResult::DidNotConverge(it, res) => Some(OerstedError::solver_failure(format!(
-                "bh solver failed to converge at timestep {}. residual: {:.6e}, iterations: {}",
+                "krylov solver failed to converge at timestep {}. residual: {:.6e}, iterations: {}",
                 t, res, it
             ))),
             KrylovResult::Breakdown(it) => Some(OerstedError::solver_failure(format!(
-                "bh solver experienced breakdown at timestep {} with iterations: {}",
+                "krylov solver experienced breakdown at timestep {} with iterations: {}",
                 t, it
             ))),
             KrylovResult::Stagnated(it, res) => Some(OerstedError::solver_failure(format!(
-                "solver stagnated at timestep {}; residual: {:.6e}, iterations: {}",
+                "krylov solver stagnated at timestep {}; residual: {:.6e}, iterations: {}",
                 t, res, it
             ))),
             KrylovResult::ZeroUnknowns => {
@@ -385,6 +385,7 @@ impl KrylovSolver for GmresSolver {
         }
 
         let mut j_done = 1usize;
+        let mut res: f64 = 0.0;
         for j in 0..self.max_iterations {
             // Compute next Krylov vector
             a.apply(&v[j], &mut ws.ap);
@@ -417,7 +418,7 @@ impl KrylovSolver for GmresSolver {
             let y = hs.qr().solve_lstsq(&e1);
 
             // Estimate the current residual
-            let res: f64 = (hs * &y - &e1).norm_l2();
+            res = (hs * &y - &e1).norm_l2();
             if res < atol {
                 for i in 0..x.len() {
                     let mut acc: f64 = 0.0;
@@ -436,7 +437,7 @@ impl KrylovSolver for GmresSolver {
             j_done += 1;
         }
 
-        KrylovResult::DidNotConverge(self.max_iterations, 1e0)
+        KrylovResult::DidNotConverge(self.max_iterations, res)
     }
 }
 

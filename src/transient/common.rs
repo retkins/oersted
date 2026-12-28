@@ -18,20 +18,48 @@ use crate::{
 use std::{assert_eq, cell::RefCell};
 use std::{f64::consts::PI, unimplemented};
 
+/// Defines (i,j) and value for sequentially building a COO sparse matrix
 pub type Triplets = Vec<(usize, usize, f64)>;
 
+/// Defines all available transient solvers
 pub enum TransientSolver {
     DenseDirect,
     DenseIterative,
     BH,
 }
 
+/// Defines options for running a transient eddy current calculation with cyclic
+/// boundary conditions
 pub struct CyclicOptions {
     pub n_sectors: usize,
     pub low_angle: f64,
     pub high_angle: f64,
     pub atol_distance: f64,
     pub atol_angle: f64,
+}
+
+impl CyclicOptions {
+    pub fn new(
+        n_sectors: usize,
+        low_angle_rad: f64,
+        high_angle_rad: f64,
+        atol_distance: f64,
+        atol_angle: f64,
+    ) -> Result<Self, OerstedError> {
+        if n_sectors == 0 {
+            return Err(OerstedError::invalid_input(
+                "Number of cyclic sectors must be > 0",
+            ));
+        }
+
+        Ok(Self {
+            n_sectors,
+            low_angle: low_angle_rad,
+            high_angle: high_angle_rad,
+            atol_distance,
+            atol_angle,
+        })
+    }
 }
 
 pub struct TransientOptions {
@@ -173,7 +201,7 @@ pub fn find_cyclic_nodes(
     if (theta_total - expected_angle).abs() > tol_angle {
         return Err(OerstedError::invalid_input(format!(
             "cyclic angle mismatch: expected {} sectors each of {:.6} radians; found: {:.6} radians",
-            n_sectors, theta_total, expected_angle
+            n_sectors, expected_angle, theta_total
         )));
     }
 

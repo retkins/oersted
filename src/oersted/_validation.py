@@ -19,4 +19,4 @@ def check_shape_nxm(arr: NDArray, name: str, m: int):
         raise ValueError(f"Number of dims of `{name}` must be 2. Got: {arr.ndim}")
 
     if arr.shape[1] != m:
-        raise ValueError(f"Shape of `{name}` must be (N,3). Got: (N,{arr.shape[1]})")
+        raise ValueError(f"Shape of `{name}` must be (N,{m}). Got: (N,{arr.shape[1]})")

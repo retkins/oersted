@@ -283,11 +283,7 @@ def plot_mesh(
         transparency: set to `True` to plot a wireframe of the mesh
     """
 
-    try:
-        import pyvista as pv
-    except ImportError:
-        print("`pyvista` is not installed.")
-        print("Please install before continuing: `pip install pyvista`")
+    import pyvista as pv
 
     cells = np.hstack(
         [np.full((mesh.num_elems, 1), 4, dtype=np.int64), mesh.connectivity]

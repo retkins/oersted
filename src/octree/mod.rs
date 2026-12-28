@@ -85,6 +85,12 @@ impl Octree {
     ) -> Result<Self, OerstedError> {
         let max_depth: u8 = 21;
 
+        if connectivity.is_empty() {
+            return Err(OerstedError::invalid_input(
+                "octree received a mesh with no elements.",
+            ));
+        }
+
         let (codes, bbox, sources) =
             sort_sources(nodes, connectivity, jdensity, mvectors, max_depth)?;
 

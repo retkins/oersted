@@ -54,13 +54,13 @@ def transient_solve(
 
     if len(rho_values) != len(rho_indices):
         raise ValueError(
-            "Length of `rho_values` did not match length of `rho_indices`."
-            + f"Got {len(rho_values) and len(rho_indices)}"
+            "Length of `rho_values` did not match length of `rho_indices`. "
+            + f"Got {len(rho_values)} and {len(rho_indices)}"
         )
 
     n_el: int = mesh.num_elems
     check_shape(b_ext, "b_ext", 3, (nt, n_el, 3))
-    check_shape(a_ext, "b_ext", 3, (nt, n_el, 3))
+    check_shape(a_ext, "a_ext", 3, (nt, n_el, 3))
 
     octree_element_integration = settings.integration == "element"
     if cyclic is None:

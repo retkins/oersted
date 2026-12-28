@@ -127,7 +127,6 @@ pub fn magnetization_solve(
             hy.fill(0.0);
             hz.fill(0.0);
         } else {
-            // TODO: return an error
             return Err(OerstedError::solver_failure(format!(
                 "magnetization solver failed to converge. residual: {:.6e}, iterations: {}",
                 max_change, it

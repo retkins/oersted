@@ -21,7 +21,7 @@ impl Mesh {
         let mut vols: Vec<f64> = vec![0.0; connectivity.len()];
         volumes(nodes, connectivity, &mut vols)?;
         let mut elem_centroids: Vec<Vec3> = vec![Vec3::default(); connectivity.len()];
-        centroids(nodes, connectivity, &mut elem_centroids);
+        centroids(nodes, connectivity, &mut elem_centroids)?;
         Ok(Self {
             nodes: nodes.to_owned(),
             connectivity: connectivity.to_owned(),
@@ -121,10 +121,23 @@ pub fn centroid(nodes: &[Vec3; 4]) -> Vec3 {
 /// * `nodes`: (m) (x,y,z) node coordinates of each node in the mesh
 /// * `connectivity`: indices into `nodes` of the four nodes in each element
 /// * `out`: (m) output buffer, allocated by the caller
-pub fn centroids(nodes: &[Vec3], connectivity: &[[u32; 4]], out: &mut [Vec3]) {
+pub fn centroids(
+    nodes: &[Vec3],
+    connectivity: &[[u32; 4]],
+    out: &mut [Vec3],
+) -> Result<(), OerstedError> {
     assert_eq!(connectivity.len(), out.len());
 
     for (i, elem) in connectivity.iter().enumerate() {
+        for e in elem {
+            if *e >= nodes.len() as u32 {
+                return Err(OerstedError::invalid_input(format!(
+                    "node index {} was outside mesh with num nodes = {}",
+                    *e,
+                    nodes.len()
+                )));
+            }
+        }
         let elem_nodes: [Vec3; 4] = [
             nodes[elem[0] as usize],
             nodes[elem[1] as usize],
@@ -133,6 +146,7 @@ pub fn centroids(nodes: &[Vec3], connectivity: &[[u32; 4]], out: &mut [Vec3]) {
         ];
         out[i] = centroid(&elem_nodes);
     }
+    Ok(())
 }
 
 /// Compute the volume of a linear 4-node tetrahedral element
@@ -170,7 +184,16 @@ pub fn volumes(
     assert_eq!(connectivity.len(), out.len());
 
     for (i, elem) in connectivity.iter().enumerate() {
-        // Node numbers
+        for e in elem {
+            if *e >= nodes.len() as u32 {
+                return Err(OerstedError::invalid_input(format!(
+                    "node index {} was outside mesh with num nodes = {}",
+                    *e,
+                    nodes.len()
+                )));
+            }
+        }
+
         let elem_nodes = [
             nodes[elem[0] as usize],
             nodes[elem[1] as usize],
@@ -424,7 +447,7 @@ mod tests {
         let connectivity: [[u32; 4]; 1] = [[0, 1, 2, 3]];
         // Set buffer to non-zero value
         let mut centroid = [Vec3::default()];
-        centroids(&nodes, &connectivity, &mut centroid);
+        centroids(&nodes, &connectivity, &mut centroid).unwrap();
 
         // Centroid should be at origin
         for i in 0..3 {

@@ -79,7 +79,7 @@ pub fn sort_sources(
 
     // Compute bounding box and morton codes
     let mut centroids: Vec<Vec3> = vec![Vec3::default(); n_sources];
-    mesh::centroids(nodes, connectivity, &mut centroids);
+    mesh::centroids(nodes, connectivity, &mut centroids)?;
     let bbox: BoundingBox = BoundingBox::from_centroids_vec(&centroids);
     let mut codes: Vec<u64> = encode(&centroids, &bbox, max_depth);
 

@@ -171,3 +171,9 @@ other while keeping track of the materials in each element region
 * Improved input validation and array shape checking at Rust/Python boundary
 * Miscellaneous bug fixes in Krylov solvers, magnetization, and dense transient 
 solver
+
+## v0.6.0
+
+### [#42](https://github.com/retkins/oersted/pull/42)
+Added error handling throughout the Rust codebase. Errors are returned as exceptions 
+when using the Python API.
