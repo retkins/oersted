@@ -27,7 +27,7 @@ rho = 0.5e-7
 major_radius = 0.10
 minor_radius = 0.02
 wall_thickness = 0.005
-mesh_size = 0.012
+mesh_size = 0.015
 torus = oersted.testing.make_torus(
     major_radius, minor_radius, wall_thickness, mesh_size
 )
