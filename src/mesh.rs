@@ -1,8 +1,8 @@
 //! Finite element mesh operations
 
-use crate::MU0;
 use crate::math::mag3;
 use crate::types::{Mat3, Vec3};
+use crate::{MU0, OerstedError};
 use std::collections::HashMap;
 
 const INV_MU0: f64 = 1.0 / MU0;
@@ -17,17 +17,17 @@ pub struct Mesh {
 }
 
 impl Mesh {
-    pub fn new(nodes: &[Vec3], connectivity: &[[u32; 4]]) -> Self {
+    pub fn new(nodes: &[Vec3], connectivity: &[[u32; 4]]) -> Result<Self, OerstedError> {
         let mut vols: Vec<f64> = vec![0.0; connectivity.len()];
-        volumes(nodes, connectivity, &mut vols);
+        volumes(nodes, connectivity, &mut vols)?;
         let mut elem_centroids: Vec<Vec3> = vec![Vec3::default(); connectivity.len()];
-        centroids(nodes, connectivity, &mut elem_centroids);
-        Self {
+        centroids(nodes, connectivity, &mut elem_centroids)?;
+        Ok(Self {
             nodes: nodes.to_owned(),
             connectivity: connectivity.to_owned(),
             volumes: vols,
             centroids: elem_centroids,
-        }
+        })
     }
     pub fn n_elems(&self) -> usize {
         self.connectivity.len()
@@ -46,9 +46,20 @@ impl Mesh {
     }
 
     /// Return the node coordinates associated with a given element index
+    ///
+    /// # Panics
+    /// Panics if `i_elem` is out of range for the underlying mesh being indexed.
     pub fn elem_nodes(&self, i_elem: usize) -> [Vec3; 4] {
-        // TODO: convert this to a return error instead of panic if `i_elem`
-        // is out of bounds
+        if i_elem > self.n_elems() - 1 {
+            panic!(
+                "{}",
+                format!(
+                    "Requested element index {} was outside bounds of length {}",
+                    i_elem,
+                    self.n_elems()
+                )
+            );
+        }
         let elem: [u32; 4] = self.connectivity[i_elem];
         let elem_nodes: [Vec3; 4] = [
             self.nodes[elem[0] as usize],
@@ -62,6 +73,9 @@ impl Mesh {
     /// Compute the gradients of the hat function at a specified element, weighted by
     /// the volume of the element:
     /// V_e * grad(N)_e
+    ///
+    /// # Panics
+    /// Panics if the element is inverted or degenerate.
     pub fn hat_gradients(&self, i_elem: usize) -> [Vec3; 4] {
         let elem_nodes: [Vec3; 4] = self.elem_nodes(i_elem);
 
@@ -107,10 +121,23 @@ pub fn centroid(nodes: &[Vec3; 4]) -> Vec3 {
 /// * `nodes`: (m) (x,y,z) node coordinates of each node in the mesh
 /// * `connectivity`: indices into `nodes` of the four nodes in each element
 /// * `out`: (m) output buffer, allocated by the caller
-pub fn centroids(nodes: &[Vec3], connectivity: &[[u32; 4]], out: &mut [Vec3]) {
+pub fn centroids(
+    nodes: &[Vec3],
+    connectivity: &[[u32; 4]],
+    out: &mut [Vec3],
+) -> Result<(), OerstedError> {
     assert_eq!(connectivity.len(), out.len());
 
     for (i, elem) in connectivity.iter().enumerate() {
+        for e in elem {
+            if *e >= nodes.len() as u32 {
+                return Err(OerstedError::invalid_input(format!(
+                    "node index {} was outside mesh with num nodes = {}",
+                    *e,
+                    nodes.len()
+                )));
+            }
+        }
         let elem_nodes: [Vec3; 4] = [
             nodes[elem[0] as usize],
             nodes[elem[1] as usize],
@@ -119,6 +146,7 @@ pub fn centroids(nodes: &[Vec3], connectivity: &[[u32; 4]], out: &mut [Vec3]) {
         ];
         out[i] = centroid(&elem_nodes);
     }
+    Ok(())
 }
 
 /// Compute the volume of a linear 4-node tetrahedral element
@@ -148,11 +176,24 @@ pub fn volume(nodes: &[Vec3; 4]) -> f64 {
 ///
 /// # Reference
 /// <https://en.wikipedia.org/wiki/Tetrahedron#Other_approaches>
-pub fn volumes(nodes: &[Vec3], connectivity: &[[u32; 4]], out: &mut [f64]) {
+pub fn volumes(
+    nodes: &[Vec3],
+    connectivity: &[[u32; 4]],
+    out: &mut [f64],
+) -> Result<(), OerstedError> {
     assert_eq!(connectivity.len(), out.len());
 
     for (i, elem) in connectivity.iter().enumerate() {
-        // Node numbers
+        for e in elem {
+            if *e >= nodes.len() as u32 {
+                return Err(OerstedError::invalid_input(format!(
+                    "node index {} was outside mesh with num nodes = {}",
+                    *e,
+                    nodes.len()
+                )));
+            }
+        }
+
         let elem_nodes = [
             nodes[elem[0] as usize],
             nodes[elem[1] as usize],
@@ -163,10 +204,13 @@ pub fn volumes(nodes: &[Vec3], connectivity: &[[u32; 4]], out: &mut [f64]) {
         out[i] = volume(&elem_nodes);
     }
 
-    assert!(
-        out.iter().all(|v| *v > 0.0),
-        "Element volume was not greater than zero."
-    );
+    if !out.iter().all(|v| *v > 0.0) {
+        Err(OerstedError::invalid_input(
+            "an element volume was not greater than zero",
+        ))
+    } else {
+        Ok(())
+    }
 }
 
 /// Determine which faces in a mesh are on the surface
@@ -403,7 +447,7 @@ mod tests {
         let connectivity: [[u32; 4]; 1] = [[0, 1, 2, 3]];
         // Set buffer to non-zero value
         let mut centroid = [Vec3::default()];
-        centroids(&nodes, &connectivity, &mut centroid);
+        centroids(&nodes, &connectivity, &mut centroid).unwrap();
 
         // Centroid should be at origin
         for i in 0..3 {

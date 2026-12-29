@@ -7,7 +7,6 @@
 
 #![allow(clippy::needless_range_loop)]
 #![allow(clippy::too_many_arguments)]
-#![allow(clippy::result_unit_err)]
 #![allow(clippy::len_without_is_empty)]
 #![allow(clippy::type_complexity)]
 
@@ -42,6 +41,9 @@ pub mod types;
 #[cfg(feature = "python")]
 pub mod python;
 
+// Definitions promoted to global scope
+pub use errors::OerstedError;
+
 // Utility functions used across the library
 
 /// Determine the number of cpu threads to use
@@ -60,6 +62,10 @@ pub fn get_nthreads(nthreads_requested: u32) -> usize {
 }
 
 /// Chunk targets for parallel evaluation
+///
+/// # Panics
+/// Panics if either `chunk_size = 0` or if the array lengths are empty or not equal in
+/// length to each other.
 pub fn par_chunks<'a>(
     x: &'a [f64],
     y: &'a [f64],
