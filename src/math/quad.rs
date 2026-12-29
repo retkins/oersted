@@ -40,7 +40,11 @@ fn initial_guess(i: usize, n: usize) -> f64 {
     guess.cos()
 }
 
-/// Compute Gauss-Legendre quadrature points on the interval [-1, 1]
+/// Compute Gauss-Legendre quadrature points on the interval [-1, 1] using an
+/// iterative method
+///
+/// # Panics
+/// Panics if it fails to converge on a solution for the quadrature points.
 ///
 /// Returns: (nodes, weights)
 pub fn gl_quadrature(order: usize, tol: f64) -> (Vec<f64>, Vec<f64>) {
@@ -64,8 +68,7 @@ pub fn gl_quadrature(order: usize, tol: f64) -> (Vec<f64>, Vec<f64>) {
             x = xnew;
 
             if it == itmax - 1 {
-                // let m: String = format!("GL Quadrature failed to converge with error: {:.6e}\n", err);
-                panic!();
+                panic!("Failed to converge on a solution for the GL quadruature points.");
             }
         }
 

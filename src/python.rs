@@ -4,11 +4,17 @@ use numpy::{
     Element, PyArray1, PyArray2, PyArray3, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2,
     PyReadonlyArray3, PyUntypedArrayMethods,
 };
-use pyo3::{exceptions::PyValueError, prelude::*};
+use pyo3::{
+    exceptions::{PyOSError, PyRuntimeError, PyValueError},
+    prelude::*,
+};
 
 use crate::{
+    OerstedError,
     biotsavart::{self, IntegrationMethod, RequestedField, SourceVectors},
-    check_lengths, magnetization,
+    check_lengths,
+    coil::CoilSet,
+    magnetization,
     math::gradient,
     mesh,
     octree::{self, MultipoleOrder, OctreeSettings},
@@ -17,6 +23,16 @@ use crate::{
 };
 
 type BoundPyArray2f64<'py> = Bound<'py, PyArray2<f64>>;
+
+impl From<OerstedError> for PyErr {
+    fn from(value: OerstedError) -> Self {
+        match value {
+            OerstedError::InvalidInput(msg) => PyValueError::new_err(msg),
+            OerstedError::SolverFailure(msg) => PyRuntimeError::new_err(msg),
+            OerstedError::FileError(msg) => PyOSError::new_err(msg),
+        }
+    }
+}
 
 // ---
 // Helpers
@@ -150,13 +166,8 @@ fn calculate_fields<'py>(
             batch_size: batch_size as usize,
         };
 
-        let octree: octree::Octree = octree::Octree::new(
-            &_src_nodes,
-            &_src_connectivity,
-            jdensity,
-            mvectors,
-            settings,
-        );
+        let octree: octree::Octree =
+            octree::Octree::new(_src_nodes, _src_connectivity, jdensity, mvectors, settings)?;
 
         octree.compute_fields((&x, &y, &z), (&mut fx, &mut fy, &mut fz), fields, source);
     } else {
@@ -239,7 +250,7 @@ fn magnetization_solve<'py>(
         under_relaxation_factor,
         octree_settings,
         verbose,
-    );
+    )?;
 
     Ok((
         vec3s_to_pyarray(py, m_out),
@@ -264,7 +275,7 @@ fn mesh_centroids<'py>(
         to_vec3s(nodes.as_slice()?),
         to_u32x4s(connectivity.as_slice()?),
         to_vec3s_mut(&mut out),
-    );
+    )?;
 
     PyArray1::from_vec(py, out).reshape([n_centroids, 3])
 }
@@ -282,7 +293,7 @@ fn mesh_volumes<'py>(
         to_vec3s(nodes.as_slice()?),
         to_u32x4s(connectivity.as_slice()?),
         &mut out,
-    );
+    )?;
     Ok(PyArray1::from_vec(py, out))
 }
 
@@ -357,7 +368,7 @@ fn mesh_kelvin_force_density<'py>(
     let _nodes = pyarray_to_vec3(nodes);
     let _elements = to_u32x4s(connectivity.as_slice()?);
     let m_field = pyarray_to_vec3(m_field_centroids);
-    let jinvt = gradient::jmatrices(&_nodes, &_elements);
+    let jinvt = gradient::jmatrices(&_nodes, _elements);
 
     let (hx, hy, hz) = pyarray_to_3cols(h_field_nodes);
     let (mut grad_hx, mut grad_hy, mut grad_hz) = (
@@ -366,9 +377,9 @@ fn mesh_kelvin_force_density<'py>(
         vec![Vec3::default(); n_elements],
     );
 
-    let gvectors_x = gradient::gvectors(&_elements, &hx);
-    let gvectors_y = gradient::gvectors(&_elements, &hy);
-    let gvectors_z = gradient::gvectors(&_elements, &hz);
+    let gvectors_x = gradient::gvectors(_elements, &hx);
+    let gvectors_y = gradient::gvectors(_elements, &hy);
+    let gvectors_z = gradient::gvectors(_elements, &hz);
 
     for i in 0..n_elements {
         grad_hx[i] = gradient(&jinvt[i], &gvectors_x[i]);
@@ -466,7 +477,7 @@ fn transient_solve<'py>(
     let mesh = mesh::Mesh::new(
         to_vec3s(nodes.as_slice()?),
         to_u32x4s(connectivity.as_slice()?),
-    );
+    )?;
 
     let a = a_ext.as_array().to_owned();
     let b = b_ext.as_array().to_owned();
@@ -484,13 +495,13 @@ fn transient_solve<'py>(
 
     let cyclic_options: Option<CyclicOptions> = match cyclic_n_sectors {
         1 => None,
-        _ => Some(CyclicOptions {
-            n_sectors: cyclic_n_sectors,
-            low_angle: cyclic_low_angle,
-            high_angle: cyclic_high_angle,
-            atol_distance: cyclic_atol_dist,
-            atol_angle: cyclic_atol_angle,
-        }),
+        _ => Some(CyclicOptions::new(
+            cyclic_n_sectors,
+            cyclic_low_angle,
+            cyclic_high_angle,
+            cyclic_atol_dist,
+            cyclic_atol_angle,
+        )?),
     };
 
     let near_field_method = if octree_element_integration {
@@ -506,7 +517,7 @@ fn transient_solve<'py>(
         max_leaf_size: octree_max_leaf_size,
         multipole_order,
         near_field_method,
-        n_threads_requested: n_threads_requested,
+        n_threads_requested,
         batch_size: octree_batch_size as usize,
     };
 
@@ -526,7 +537,7 @@ fn transient_solve<'py>(
         &a,
         &b,
         transient_options,
-    );
+    )?;
 
     Ok((
         PyArray1::from_owned_array(py, t),
@@ -534,6 +545,112 @@ fn transient_solve<'py>(
         PyArray3::from_owned_array(py, a_total),
         PyArray3::from_owned_array(py, b_total),
     ))
+}
+
+//
+// Axisymmetric Coil's
+//
+
+// Unpack targets and convert to rz coordinates
+fn targets_to_rzt(targets: PyReadonlyArray2<f64>) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    let (tx, ty, tz) = pyarray_to_3cols(targets);
+    let n_targets = tx.len();
+    let mut tr: Vec<f64> = vec![0.0; n_targets];
+    let mut tt: Vec<f64> = vec![0.0; n_targets];
+    for i in 0..tr.len() {
+        tr[i] = tx[i].mul_add(tx[i], ty[i] * ty[i]).sqrt();
+        tt[i] = ty[i].atan2(tx[i]);
+    }
+
+    (tr, tz, tt)
+}
+
+#[pyfunction]
+fn coilset_fields<'py>(
+    py: Python<'py>,
+    r_centers: Vec<f64>,
+    z_centers: Vec<f64>,
+    widths: Vec<f64>,
+    heights: Vec<f64>,
+    currents: Vec<f64>,
+    targets: PyReadonlyArray2<f64>,
+    field: &str,
+    gl_order: usize,
+    n_threads_requested: usize,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    if currents.len() != r_centers.len() {
+        return Err(PyValueError::new_err(
+            "Number of values of coil currents does not match number of coils.".to_string(),
+        ));
+    }
+    let coils = CoilSet::new(&r_centers, &z_centers, &widths, &heights, gl_order);
+
+    let (tr, tz, tt) = targets_to_rzt(targets);
+    let n_targets = tr.len();
+
+    let (mut fr, mut ft, mut fz): (Vec<f64>, Vec<f64>, Vec<f64>) = (
+        vec![0.0; n_targets],
+        vec![0.0; n_targets],
+        vec![0.0; n_targets],
+    );
+    if field == "a" {
+        coils.a_field(&currents, (&tr, &tz), &mut ft, n_threads_requested);
+
+        // For a-field, the vertical field is always zero
+        for i in 0..n_targets {
+            let a_phi: f64 = ft[i];
+            fr[i] = -a_phi * tt[i].sin();
+            ft[i] = a_phi * tt[i].cos();
+        }
+    } else if field == "h" {
+        coils.h_field(
+            &currents,
+            (&tr, &tz),
+            (&mut fr, &mut fz),
+            n_threads_requested,
+        );
+
+        for i in 0..n_targets {
+            let h_r: f64 = fr[i];
+            fr[i] = h_r * tt[i].cos();
+            ft[i] = h_r * tt[i].sin();
+        }
+    } else {
+        return Err(PyValueError::new_err(format!(
+            "Unknown field name: {field:?}"
+        )));
+    }
+
+    Ok(cols_to_pyarray(py, (fr, ft, fz)))
+}
+
+#[pyfunction]
+fn coilset_forces<'py>(
+    py: Python<'py>,
+    r_centers: Vec<f64>,
+    z_centers: Vec<f64>,
+    widths: Vec<f64>,
+    heights: Vec<f64>,
+    currents: Vec<f64>,
+    gl_order: usize,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    if currents.len() != r_centers.len() {
+        return Err(PyValueError::new_err(
+            "Number of values of coil currents does not match number of coils.".to_string(),
+        ));
+    }
+    let coils = CoilSet::new(&r_centers, &z_centers, &widths, &heights, gl_order);
+    let (fr, fz) = coils.forces(&currents);
+
+    let n_coils = r_centers.len();
+    let mut out: Vec<f64> = Vec::with_capacity(2 * n_coils);
+
+    for i in 0..n_coils {
+        out.push(fr[i]);
+        out.push(fz[i]);
+    }
+
+    Ok(PyArray1::from_vec(py, out).reshape([n_coils, 2]).unwrap())
 }
 
 #[pymodule]
@@ -556,6 +673,10 @@ fn _oersted<'py>(_py: Python, m: Bound<'py, PyModule>) -> PyResult<()> {
 
     // Transient solver
     m.add_function(wrap_pyfunction!(transient_solve, m.clone())?)?;
+
+    // CoilSet
+    m.add_function(wrap_pyfunction!(coilset_fields, m.clone())?)?;
+    m.add_function(wrap_pyfunction!(coilset_forces, m.clone())?)?;
 
     Ok(())
 }

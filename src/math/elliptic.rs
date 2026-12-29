@@ -83,7 +83,7 @@ pub fn cel(kc: f64, p: f64, c: f64, s: f64, errtol: f64, max_iterations: usize) 
         i += 1;
     }
 
-    if i >= max_iterations - 1 {
+    if i >= max_iterations {
         panic!("CEL failed to converge!");
     }
 

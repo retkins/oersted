@@ -2,9 +2,7 @@
 
 from .materials import MU0, FreeSpace, LinearMaterial, NonlinearMaterial, BHCurve
 from .solver import SolverSettings
-
 from .biotsavart import a_field, b_field, h_field
-
 from .mesh import Mesh, mesh_step, plot_mesh
 from .testing import (
     make_helmholtz,
@@ -31,6 +29,7 @@ from .results import (
 from ._oersted import atan2
 
 from .transient import CyclicSymmetry, transient_solve, TransientResults
+from .coil import Coil, CoilSet
 
 __all__ = [
     # Constants and material properties
@@ -74,4 +73,7 @@ __all__ = [
     "CyclicSymmetry",
     "transient_solve",
     "TransientResults",
+    # Axisymmetric coils
+    "Coil",
+    "CoilSet",
 ]

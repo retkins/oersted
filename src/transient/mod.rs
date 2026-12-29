@@ -10,7 +10,7 @@ mod bh;
 mod common;
 mod dense;
 
-use crate::mesh::Mesh;
+use crate::{OerstedError, mesh::Mesh};
 pub use common::{CyclicOptions, TransientOptions, TransientSolver};
 use ndarray::{Array1, Array3};
 
@@ -22,11 +22,32 @@ pub fn solve(
     a_ext: &Array3<f64>,
     b_ext: &Array3<f64>,
     options: TransientOptions,
-) -> (Array1<f64>, Array3<f64>, Array3<f64>, Array3<f64>) {
+) -> Result<(Array1<f64>, Array3<f64>, Array3<f64>, Array3<f64>), OerstedError> {
     // Validate input data
-    assert!(nt >= 2, "nt must be >= 2, got {nt}");
-    assert_eq!(a_ext.shape(), &[nt, mesh.n_elems(), 3]);
-    assert_eq!(a_ext.shape(), b_ext.shape());
+    if nt < 2 {
+        return Err(OerstedError::invalid_input(format!(
+            "more than 1 timepoint must be specified. Got: {}",
+            nt
+        )));
+    }
+
+    if tmax <= 0.0 {
+        return Err(OerstedError::invalid_input(format!(
+            "maximum time was not greater than 0. Got: {}",
+            tmax
+        )));
+    }
+    let mesh_shape = (nt, mesh.n_elems(), 3usize);
+    for (&arr, name) in [a_ext, b_ext].iter().zip(["a_ext", "b_ext"]) {
+        if arr.dim() != mesh_shape {
+            return Err(OerstedError::invalid_input(format!(
+                "shape mismatch for `{}`. expected: {:?}, got: {:?}",
+                name,
+                mesh_shape,
+                arr.dim()
+            )));
+        }
+    }
 
     match options.solver {
         TransientSolver::DenseDirect => dense::solve(

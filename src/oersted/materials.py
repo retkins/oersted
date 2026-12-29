@@ -79,7 +79,7 @@ class NonlinearMaterial(Material):
         b: float = self.curve.lookup(h)
 
         if h != 0.0:
-            return (b / oersted.MU0) / h - 1.0
+            return (b / oersted.MU0) / h
         else:
             return 1.0
 
