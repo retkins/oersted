@@ -1,3 +1,0 @@
-# Tests and Validation
-
-TODO.

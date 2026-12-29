@@ -18,11 +18,12 @@ dev = [
     "ty==0.0.22",
     "ruff==0.15.5",
     "matplotlib>=3.10",
-    # Docs
-    "mkdocs>=1.6.0",
-    "mkdocs-terminal==4.8.0",
-    "mkdocs-material>=9.5.25",
-    "mkdocstrings[python]==1.0.3",
+]
+docs = [
+    "myst-parser>=4.0.1",
+    "sphinx>=9.0 ; python_full_version >= '3.12'",
+    "sphinx-autobuild>=2024.10.3",
+    "sphinx-copybutton>=0.5.2",
 ]
 
 # optional, but accessible from pypi
