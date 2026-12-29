@@ -12,6 +12,7 @@ mu_r: float = 1.5
 b_external_magnitude: float = 5.0  # (T)
 radius: float = 0.05  # (m)
 distance: float = 0.3  # (m)
+make_plot: bool = False
 
 # Create two spheres, each of 0.1m diameter separated by a CL-CL distance of 0.3m
 # The CAD file is for a sphere centered at (0.0, 0.0, 0.0)
@@ -86,16 +87,19 @@ print(f"Analytical magnetic moment: {m:.3f} A-m^2")
 print(f"Analytical force: {F_analytical}")
 
 # Compute the fields along a line going through the spheres
-n = 1000
-targets = np.zeros((n, 3))
-targets[:, 2] = np.linspace(-0.2, 0.2, n)
-htargets = oersted.h_field(combined_mesh, targets, magnetization=M, settings=settings)
-fig, ax = plt.subplots()
-ax.plot(targets[:, 2], htargets[:, 2])
-ax.set_xlabel("Distance Along Z-Axis (m)")
-ax.set_ylabel("H-Field (A/m)")
-ax.set_title("Two Spheres Example: H-Field Along Z-Axis")
-fig.savefig("docs/figs/two-spheres-hfield.svg")
+if make_plot:
+    n = 1000
+    targets = np.zeros((n, 3))
+    targets[:, 2] = np.linspace(-0.2, 0.2, n)
+    htargets = oersted.h_field(
+        combined_mesh, targets, magnetization=M, settings=settings
+    )
+    fig, ax = plt.subplots()
+    ax.plot(targets[:, 2], htargets[:, 2])
+    ax.set_xlabel("Distance Along Z-Axis (m)")
+    ax.set_ylabel("H-Field (A/m)")
+    ax.set_title("Two Spheres Example: H-Field Along Z-Axis")
+    fig.savefig("docs/figs/two-spheres-hfield.svg")
 
 
 # For testing
