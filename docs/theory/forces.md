@@ -3,7 +3,7 @@
 Forces on magnetic materials and current-carrying conductors are calculated according 
 to the following equations:
 
-### Lorentz Force
+## Lorentz Force
 
 $$ \vec{F} = \vec{J} \times \vec{B} $$
 
@@ -12,7 +12,7 @@ Notes:
 - Lorentz forces are volumetric and therefore calculated on a per-element basis within 
 the mesh  
 
-### Maxwell Force
+## Maxwell Force
 
 The Maxwell stress tensor is defined as:
 
@@ -30,7 +30,7 @@ requires a refinement study. Be careful with the results.
 - The Maxwell stress tensor is the most general-purpose of the force outputs and 
 can be used for both magnetized material and current-carrying conductors  
 
-### Kelvin Force
+## Kelvin Force
 
 The Kelvin force is defined as:
 

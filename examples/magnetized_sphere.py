@@ -174,12 +174,13 @@ def plot_fields_on_axis(loop_mesh: oersted.Mesh, j_density: NDArray[float64]):
     fig.savefig("docs/figs/example_magnetized_sphere_field_on_axis.svg")
 
 
-def main():
+def main(make_plot=False):
     # Create the loop
     loop_mesh, j_density = make_loop_magnet(current, loop_mesh_size)
 
     # Compute and plot the fields on axis
-    plot_fields_on_axis(loop_mesh, j_density)
+    if make_plot:
+        plot_fields_on_axis(loop_mesh, j_density)
 
     # Run the mesh convergence study
     fx, fy, fz = mesh_convergence_study(sphere_mesh_sizes, loop_mesh, j_density)
@@ -192,7 +193,8 @@ def main():
     assert np.abs(fy[-1]) < 1.0
     assert np.abs((fz[-1] - fz_analytical) / fz_analytical) < 5e-2
 
-    plot_result(sphere_mesh_sizes, fx, fy, np.abs(fz), np.abs(fz_analytical))
+    if make_plot:
+        plot_result(sphere_mesh_sizes, fx, fy, np.abs(fz), np.abs(fz_analytical))
 
 
 if __name__ == "__main__":

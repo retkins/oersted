@@ -177,3 +177,17 @@ solver
 ### [#42](https://github.com/retkins/oersted/pull/42)
 Added error handling throughout the Rust codebase. Errors are returned as exceptions 
 when using the Python API.
+
+### [#43](https://github.com/retkins/oersted/pull/43)
+Speed up Python testing in CI
+* Remove 'middle' Python versions
+* Add cargo environment variables to speed up compile times
+* Remove macos (aarch64) from runners (all tests on ubuntu)
+* Coarsen transient mesh density
+
+### [#44](https://github.com/retkins/oersted/pull/44)
+* Remove mkdocs and add sphinx to dependencies
+* Update theory docs
+* Add dev note on error handling
+* Add transient solver benchmark
+* Prevent examples from updating figures during Python tests
