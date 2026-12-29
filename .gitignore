@@ -11,3 +11,4 @@ site/
 tests/fig/*
 working
 *.s
+docs/_build
