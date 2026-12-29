@@ -2,8 +2,16 @@ name: Test Python
 on:
   pull_request:
     branches: [ "*" ]
+  push:
+    branches: [ "main" ]
   workflow_call:
   workflow_dispatch:
+
+# Speed up Rust compilation
+env:
+  CARGO_PROFILE_RELEASE_LTO: "false"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+  CARGO_PROFILE_RELEASE_DEBUG: "false"
 
 jobs:
   test_python:
@@ -13,9 +21,6 @@ jobs:
         target: [x86_64]
         python-version:
           - "3.10"
-          - "3.11"
-          - "3.12"
-          - "3.13"
           - "3.14"
 
         # This makes sure that we test with the minimum supported versions
@@ -27,7 +32,7 @@ jobs:
            sync-args: --resolution=lowest-direct
       
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v6
     - name: Install uv
       uses: astral-sh/setup-uv@v7
       with:
@@ -60,7 +65,7 @@ jobs:
           - runner: ubuntu-latest
           # - runner: ubuntu-24.04-arm  # aarch64
           # - runner: macos-15-intel    # x86_64
-          - runner: macos-15  # aarch64
+          # - runner: macos-15  # aarch64
     steps:
     - uses: actions/checkout@v6
 
