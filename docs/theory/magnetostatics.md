@@ -21,7 +21,7 @@ $$ B = \mu_0 (H + M) $$
 
 ## Biot-Savart Law 
 
-The Biot-Savart Law (Ref [1](references.md)) underpins the majority of calculations:
+The Biot-Savart Law (Ref [1](../references.md)) underpins the majority of calculations:
 
 $$ B(\vec{r}) = \frac{\mu_0}{4\pi} \iiint_V \frac{(\vec{J}dV) \times \vec{r'}}{|\vec{r'}|^3} $$
 
@@ -76,6 +76,6 @@ Notes:
 - Finite element integration is extremely computationally costly; use of the octree (hybrid)
 solver is recommended for meshes > 100K elements
 
-This library follows the procedures described in Ref [5 & 6](references.md). First, the 
+This library follows the procedures described in Ref [5 & 6](../references.md). First, the 
 volume integral is decomposed into a summation of surface integrals. Each of these surface
 integrals is then decomposed into a summation of line integrals. 
