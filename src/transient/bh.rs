@@ -26,7 +26,7 @@ use crate::{
     types::{Vec3, split3, split3_mut, vec3_to_3vec},
 };
 use faer::diag::Diag;
-use ndarray::{Array1, Array3};
+use ndarray::{Array1, Array3, ArrayView3};
 use std::{cell::RefCell, f64::consts::PI, thread};
 
 /// Rotate a position vector around the z-axis by a specified angle
@@ -317,8 +317,8 @@ pub fn solve(
     (rho_values, rho_indices): (&[f64], &[usize]),
     nt: usize,
     tmax: f64,
-    a_ext: &Array3<f64>,
-    b_ext: &Array3<f64>,
+    a_ext: &ArrayView3<f64>,
+    b_ext: &ArrayView3<f64>,
     options: TransientOptions,
 ) -> Result<(Array1<f64>, Array3<f64>, Array3<f64>, Array3<f64>), OerstedError> {
     let n_elem: usize = mesh.n_elems();

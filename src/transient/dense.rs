@@ -9,7 +9,7 @@ use faer::{
     linalg::solvers::{PartialPivLu, Solve},
     mat::Mat,
 };
-use ndarray::{Array1, Array3};
+use ndarray::{Array1, Array3, ArrayView3};
 
 use crate::{
     MU0, OerstedError,

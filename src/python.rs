@@ -479,8 +479,8 @@ fn transient_solve<'py>(
         to_u32x4s(connectivity.as_slice()?),
     )?;
 
-    let a = a_ext.as_array().to_owned();
-    let b = b_ext.as_array().to_owned();
+    let a = a_ext.as_array();
+    let b = b_ext.as_array();
 
     let solver = match solver_name {
         "dense-direct" => TransientSolver::DenseDirect,
