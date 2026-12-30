@@ -27,7 +27,6 @@ def calculate_fields(
 def magnetization_solve(
     nodes: Float64Array,
     connectivity: U32Array,
-    centroids: Float64Array,
     chi: float,
     h_ext: Float64Array,
     element_integration: bool,
