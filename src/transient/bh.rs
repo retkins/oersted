@@ -54,7 +54,7 @@ struct BhOperator<'a> {
     sector_angle: f64,
     sector_mesh: &'a Mesh,
     n_elems_in_sector: usize,
-    jdensity: RefCell<Vec<Vec3>>,
+    jdensity: RefCell<Vec<f64>>,
 
     update_centers: RefCell<bool>,
     r: Diag<f64>,
@@ -76,9 +76,9 @@ impl<'a> BhOperator<'a> {
         let sector_angle = 2.0 * PI / n_sectors as f64;
 
         // Unit x-direction jdensity
-        let mut jdensity: Vec<Vec3> = vec![Vec3::default(); n_sectors * mesh.n_elems()];
-        for i in 0..jdensity.len() {
-            jdensity[i][0] = 1.0;
+        let mut jdensity: Vec<f64> = vec![0.0; 3 * n_sectors * mesh.n_elems()];
+        for i in 0..jdensity.len() / 3 {
+            jdensity[i] = 1.0;
         }
 
         let (nodes, connectivity) = if n_sectors > 1 {
@@ -136,15 +136,23 @@ impl<'a> BhOperator<'a> {
         let (jx, jy, jz) = split3(j_new);
         let n = self.n_elems_in_sector;
 
+        let mut self_jdensity = self.jdensity.borrow_mut();
+        let (self_jx, self_jy, self_jz) = split3_mut(self_jdensity.as_mut_slice());
+
         // Rotate current density vectors to image sectors
         for i in 0..n {
-            self.jdensity.borrow_mut()[i] = Vec3([jx[i], jy[i], jz[i]]);
+            self_jx[i] = jx[i];
+            self_jy[i] = jy[i];
+            self_jz[i] = jz[i];
             for s in 1..self.n_sectors {
                 let k = s * self.n_elems_in_sector + i;
-                self.jdensity.borrow_mut()[k] =
-                    rotate(&Vec3([jx[i], jy[i], jz[i]]), self.sector_angle * s as f64);
+                let j_rotated = rotate(&Vec3([jx[i], jy[i], jz[i]]), self.sector_angle * s as f64);
+                self_jx[k] = j_rotated[0];
+                self_jy[k] = j_rotated[1];
+                self_jz[k] = j_rotated[2];
             }
         }
+        drop(self_jdensity);
 
         self.octree
             .borrow_mut()

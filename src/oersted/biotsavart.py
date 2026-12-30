@@ -47,12 +47,12 @@ def _check_inputs(
         )
     if jdensity is not None:
         check_shape(jdensity, "jdensity", 2, src_mesh.centroids.shape)
-        src_vectors = ascontiguousarray(jdensity, dtype=float64)
+        src_vectors = ascontiguousarray(jdensity.T, dtype=float64)
         source_vector_type = _SourceVectorType.CURRENT_DENSITY
 
     if magnetization is not None:
         check_shape(magnetization, "magnetization", 2, src_mesh.centroids.shape)
-        src_vectors = ascontiguousarray(magnetization, dtype=float64)
+        src_vectors = ascontiguousarray(magnetization.T, dtype=float64)
         source_vector_type = _SourceVectorType.MAGNETIZATION
 
     if targets.ndim != 2 or targets.shape[1] != 3:
@@ -87,25 +87,29 @@ def _evaluate_fields(
     src_nodes, src_connectivity, targets, src_vectors, source_vector_type = (
         _check_inputs(src_mesh, targets, jdensity, magnetization)
     )
+    # Targets is (N,3)
     if targets.shape[0] == 0:
         return zeros((0, 3))
 
     element_integration, use_octree = _solver_args(settings)
 
-    return calculate_fields(
-        src_nodes,
-        src_connectivity,
-        src_vectors,
-        source_vector_type.value,
-        requested_field.value,
-        targets,
-        element_integration,
-        settings.n_threads,
-        use_octree,
-        settings.theta,
-        settings.expansion_order(),
-        settings.max_leaf_size,
-        settings.batch_size,
+    # `calculate_fields` expects (3,N) order and returns in (3,N) order
+    return ascontiguousarray(
+        calculate_fields(
+            src_nodes,
+            src_connectivity,
+            src_vectors,
+            source_vector_type.value,
+            requested_field.value,
+            ascontiguousarray(targets.T),
+            element_integration,
+            settings.n_threads,
+            use_octree,
+            settings.theta,
+            settings.expansion_order(),
+            settings.max_leaf_size,
+            settings.batch_size,
+        ).T
     )
 
 

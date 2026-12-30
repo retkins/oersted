@@ -1,10 +1,22 @@
 use crate::{
     OerstedError,
+    biotsavart::SourceVectors,
     math::{sort_by_indices, sphere_radius},
     mesh,
     octree::{bbox::BoundingBox, node::encode},
-    types::Vec3,
+    types::{Vec3, split3, split3_mut},
 };
+
+// Gather and sort 3 column vectors, storing in `out` as flat (3,N) order
+fn gather_and_sort(src: &[f64], order: &[usize], out: &mut [f64]) {
+    let (sx, sy, sz) = split3(src);
+    let (ox, oy, oz) = split3_mut(out);
+    for (i, &k) in order.iter().enumerate() {
+        ox[i] = sx[k];
+        oy[i] = sy[k];
+        oz[i] = sz[k];
+    }
+}
 
 /// Information about the individual sources the octree represents
 ///
@@ -20,27 +32,16 @@ pub struct Sources {
     // Mesh nodes are not morton sorted, as connectivity stores indices into this array
     pub elem_nodes: Vec<Vec3>,
 
-    // Physics data, also morton sorted
-    pub jdensity: Option<Vec<Vec3>>,
-    pub mvectors: Option<Vec<Vec3>>,
+    // Physics data, also morton sorted. Stored as component-major (3,N)
+    // e.g. all x's, all y's, all z's
+    pub jdensity: Option<Vec<f64>>,
+    pub mvectors: Option<Vec<f64>>,
     pub sorted_to_unsorted: Vec<usize>,
 }
 
 impl Sources {
     pub fn len(&self) -> usize {
         self.elem_connectivity.len()
-    }
-
-    /// Source vector data may be updated after tree construction and therefore has
-    /// its own update function
-    pub fn update_jdensity(&mut self, jdensity: Option<&[Vec3]>) {
-        self.jdensity = sort_source_vectors(jdensity, &self.sorted_to_unsorted);
-    }
-
-    /// Source vector data may be updated after tree construction and therefore has
-    /// its own update function
-    pub fn update_mvectors(&mut self, mvectors: Option<&[Vec3]>) {
-        self.mvectors = sort_source_vectors(mvectors, &self.sorted_to_unsorted);
     }
 
     // Return the node coordinates associated with a source element
@@ -53,17 +54,19 @@ impl Sources {
             self.elem_nodes[elem[3] as usize],
         ]
     }
-}
 
-fn sort_source_vectors(vectors: Option<&[Vec3]>, indices: &[usize]) -> Option<Vec<Vec3>> {
-    match vectors {
-        Some(v) => {
-            let mut vectors_sorted: Vec<Vec3> = v.to_vec();
-            let mut scratch: Vec<Vec3> = vec![Vec3::default(); v.len()];
-            sort_by_indices(&mut vectors_sorted, &mut scratch, indices);
-            Some(vectors_sorted)
-        }
-        None => None,
+    /// Update the source vectors in the tree with new vectors provided externally
+    /// (e.g. from a transient eddy current calculation or magnetization solve)
+    pub fn update_vectors(&mut self, vectors: &SourceVectors) {
+        let (v, dest) = match vectors {
+            SourceVectors::CurrentDensity(j) => (j, &mut self.jdensity),
+            SourceVectors::Magnetization(m) => (m, &mut self.mvectors),
+        };
+
+        // On the first call the buffer is empty. Otherwise, just get the existing buffer
+        let out = dest.get_or_insert_with(|| vec![0.0; v.len()]);
+
+        gather_and_sort(v, &self.sorted_to_unsorted, out);
     }
 }
 
@@ -71,8 +74,6 @@ fn sort_source_vectors(vectors: Option<&[Vec3]>, indices: &[usize]) -> Option<Ve
 pub fn sort_sources(
     nodes: &[Vec3],
     connectivity: &[[u32; 4]],
-    jdensity: Option<&[Vec3]>,
-    mvectors: Option<&[Vec3]>,
     max_depth: u8,
 ) -> Result<(Vec<u64>, BoundingBox, Sources), OerstedError> {
     let n_sources: usize = connectivity.len();
@@ -118,11 +119,6 @@ pub fn sort_sources(
             elem_extents[i] = elem_extents[i].max(d);
         }
     }
-
-    // Source data may or may not be available at construction time
-    let jdensity_sorted: Option<Vec<Vec3>> = sort_source_vectors(jdensity, &sorted_to_unsorted);
-    let mvectors_sorted: Option<Vec<Vec3>> = sort_source_vectors(mvectors, &sorted_to_unsorted);
-
     // Finally, sort the morton codes
     let mut scratch_codes: Vec<u64> = vec![0; n_sources];
     sort_by_indices(&mut codes, &mut scratch_codes, &sorted_to_unsorted);
@@ -133,8 +129,8 @@ pub fn sort_sources(
         elem_volumes: volumes,
         elem_extents,
         elem_nodes: nodes.to_vec(), // Perhaps we can avoid a copy and just keep a reference?
-        jdensity: jdensity_sorted,
-        mvectors: mvectors_sorted,
+        jdensity: None,
+        mvectors: None,
         sorted_to_unsorted,
     };
 
