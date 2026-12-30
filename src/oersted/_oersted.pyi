@@ -42,6 +42,8 @@ def magnetization_solve(
     batch_size: int,
     verbose: bool,
 ) -> tuple[Float64Array, Float64Array]: ...
+
+# Meshing operations
 def mesh_volumes(nodes: Float64Array, connectivity: U32Array) -> Float64Array: ...
 def mesh_centroids(nodes: Float64Array, connectivity: U32Array) -> Float64Array: ...
 def mesh_surface_faces(connectivity: U32Array) -> U32Array: ...
@@ -61,25 +63,7 @@ def mesh_kelvin_force_density(
     h_field_nodes: Float64Array,
 ) -> Float64Array: ...
 
-# Interaction list octree functions
-def interaction_lists(
-    nodes: Float64Array,
-    connectivity: U32Array,
-    targets: Float64Array,
-    leaf_threshold: uint32,
-    alpha: float,
-    theta: float,
-) -> tuple[U32Array, U32Array, U32Array]: ...
-def h_current_octree(
-    nodes: Float64Array,
-    connectivity: U32Array,
-    targets: Float64Array,
-    jdensity: Float64Array,
-    leaf_threshold: uint32,
-    alpha: float,
-    theta: float,
-    n_threads_requested: uint32,
-) -> Float64Array: ...
+# Math operations
 def atan2(
     yvals: Float64Array,
     xvals: Float64Array,
