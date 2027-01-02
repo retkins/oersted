@@ -184,43 +184,45 @@ def make_ring(
     h: float = 0.02,
     mesh_size: float = 15e-3,
     jmag: float = 1e8,
-    out_file: Path | None = None,
 ) -> tuple[Mesh, NDArray[float64]]:
     """Make a mesh of a current-carrying ring"""
 
     import gmsh
 
     gmsh.initialize()
-    gmsh.option.setNumber("General.Terminal", 0)  # suppress output
-    gmsh.model.add("ring")
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)  # suppress output
+        gmsh.model.add("ring")
 
-    # Create two cylinders and subtract one from the other
-    outer = gmsh.model.occ.addCylinder(0.0, 0.0, z - h / 2.0, 0.0, 0.0, h, r + b / 2.0)
-    inner = gmsh.model.occ.addCylinder(0.0, 0.0, z - h / 2.0, 0.0, 0.0, h, r - b / 2.0)
-    cylinder, _ = gmsh.model.occ.cut([(3, outer)], [(3, inner)])
-    gmsh.model.occ.synchronize()
+        # Create two cylinders and subtract one from the other
+        outer = gmsh.model.occ.addCylinder(
+            0.0, 0.0, z - h / 2.0, 0.0, 0.0, h, r + b / 2.0
+        )
+        inner = gmsh.model.occ.addCylinder(
+            0.0, 0.0, z - h / 2.0, 0.0, 0.0, h, r - b / 2.0
+        )
+        cylinder, _ = gmsh.model.occ.cut([(3, outer)], [(3, inner)])
+        gmsh.model.occ.synchronize()
 
-    gmsh.option.setNumber("Mesh.MeshSizeMin", mesh_size)
-    gmsh.option.setNumber("Mesh.MeshSizeMax", mesh_size)
-    gmsh.model.mesh.generate(3)
+        gmsh.option.setNumber("Mesh.MeshSizeMin", mesh_size)
+        gmsh.option.setNumber("Mesh.MeshSizeMax", mesh_size)
+        gmsh.model.mesh.generate(3)
 
-    if out_file is not None:
-        gmsh.write(str(Path))
+        # Get the mesh nodes for the entity (dim, tag) as a flat array:
+        # nodeTags, nodeCoords, nodeParams = gmsh.model.mesh.getNodes(dim, tag)
+        _, node_coords, _ = gmsh.model.mesh.getNodes()
+        nodes = node_coords.reshape([-1, 3])
+        _, _, node_tags = gmsh.model.mesh.getElements(3)
+        connectivity = node_tags[0].reshape([-1, 4]).astype(np.uint32) - 1  # 0-indexed
 
-    # Get the mesh nodes for the entity (dim, tag) as a flat array:
-    # nodeTags, nodeCoords, nodeParams = gmsh.model.mesh.getNodes(dim, tag)
-    _, node_coords, _ = gmsh.model.mesh.getNodes()
-    nodes = node_coords.reshape([-1, 3])
-    _, _, node_tags = gmsh.model.mesh.getElements(3)
-    connectivity = node_tags[0].reshape([-1, 4]).astype(np.uint32) - 1  # 0-indexed
+        mesh = Mesh(nodes, connectivity)
+        phi = np.atan2(mesh.centroids[:, 1], mesh.centroids[:, 0])
+        jdensity = np.zeros_like(mesh.centroids)
+        jdensity[:, 0] = -jmag * np.sin(phi)
+        jdensity[:, 1] = jmag * np.cos(phi)
 
-    mesh = Mesh(nodes, connectivity)
-    phi = np.atan2(mesh.centroids[:, 1], mesh.centroids[:, 0])
-    jdensity = np.zeros_like(mesh.centroids)
-    jdensity[:, 0] = -jmag * np.sin(phi)
-    jdensity[:, 1] = jmag * np.cos(phi)
-
-    gmsh.finalize()
+    finally:
+        gmsh.finalize()
     return mesh, jdensity
 
 
@@ -229,38 +231,40 @@ def make_torus(
     minor_radius: float,
     wall_thickness: float,
     mesh_size: float,
-    out_file: Path | None = None,
 ) -> Mesh:
     """Create a mesh of a thin-walled torus, centered around the origin"""
 
     import gmsh
 
     gmsh.initialize()
-    gmsh.option.setNumber("General.Terminal", 0)  # suppress output
-    gmsh.model.add("torus")
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)  # suppress output
+        gmsh.model.add("torus")
 
-    # Create two toruses and subtract them to get a thin-walled torus
-    wt_half = 0.5 * wall_thickness
-    outer = gmsh.model.occ.addTorus(0.0, 0.0, 0.0, major_radius, minor_radius + wt_half)
-    inner = gmsh.model.occ.addTorus(0.0, 0.0, 0.0, major_radius, minor_radius - wt_half)
-    shell, _ = gmsh.model.occ.cut([(3, outer)], [(3, inner)])
-    gmsh.model.occ.synchronize()
+        # Create two toruses and subtract them to get a thin-walled torus
+        wt_half = 0.5 * wall_thickness
+        outer = gmsh.model.occ.addTorus(
+            0.0, 0.0, 0.0, major_radius, minor_radius + wt_half
+        )
+        inner = gmsh.model.occ.addTorus(
+            0.0, 0.0, 0.0, major_radius, minor_radius - wt_half
+        )
+        shell, _ = gmsh.model.occ.cut([(3, outer)], [(3, inner)])
+        gmsh.model.occ.synchronize()
 
-    gmsh.option.setNumber("Mesh.MeshSizeMin", mesh_size)
-    gmsh.option.setNumber("Mesh.MeshSizeMax", mesh_size)
-    gmsh.model.mesh.generate(3)
+        gmsh.option.setNumber("Mesh.MeshSizeMin", mesh_size)
+        gmsh.option.setNumber("Mesh.MeshSizeMax", mesh_size)
+        gmsh.model.mesh.generate(3)
 
-    if out_file is not None:
-        gmsh.write(str(Path))
+        # Get the mesh nodes for the entity (dim, tag) as a flat array:
+        # nodeTags, nodeCoords, nodeParams = gmsh.model.mesh.getNodes(dim, tag)
+        _, node_coords, _ = gmsh.model.mesh.getNodes()
+        nodes = node_coords.reshape([-1, 3])
+        _, _, node_tags = gmsh.model.mesh.getElements(3)
+        connectivity = node_tags[0].reshape([-1, 4]).astype(np.uint32) - 1  # 0-indexed
 
-    # Get the mesh nodes for the entity (dim, tag) as a flat array:
-    # nodeTags, nodeCoords, nodeParams = gmsh.model.mesh.getNodes(dim, tag)
-    _, node_coords, _ = gmsh.model.mesh.getNodes()
-    nodes = node_coords.reshape([-1, 3])
-    _, _, node_tags = gmsh.model.mesh.getElements(3)
-    connectivity = node_tags[0].reshape([-1, 4]).astype(np.uint32) - 1  # 0-indexed
-
-    gmsh.finalize()
+    finally:
+        gmsh.finalize()
     return Mesh(nodes, connectivity)
 
 

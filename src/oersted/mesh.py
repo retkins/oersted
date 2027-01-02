@@ -216,17 +216,10 @@ class Mesh:
     ) -> Mesh:
         """Create a Mesh from a step file
 
-        !!! note
-            `oersted` needs mesh dimensions in meters, but gmsh typically works in mm.
-            This function scales the input mesh size *up* to be in mm, and scales the
-            gmsh resultant *down* to be in m. Adjust these parameters if the mesh isn't
-            working properly.
-
         Args:
             filename: STEP file to mesh
             mesh_size: (m) nominal element size to use for the mesh
-            mesh_size_scale: (mm/m) adjust if the model units are in mm and not m
-            part_size_scale: (m/mm) adjust if the mesh units are in mm and not m
+            n_sectors: number of cyclic symmetry sectors (set to 1 for asymmetry)
 
         Returns:
             volumetric tet4 mesh of the STEP file
@@ -322,10 +315,12 @@ def plot_mesh(
 
 
 def mesh_step(
-    infile: Path | str,
+    file_in: Path | str,
     max_size: float,
     min_size: float = 0.0,
     n_sectors: int = 1,
+    file_out: Path | str | None = None,
+    verbose: bool = False,
 ) -> Mesh:
     """Mesh a step file using gmsh
 
@@ -333,29 +328,34 @@ def mesh_step(
         This requires `gmsh` to be installed: `pip install gmsh`
 
     Args:
-        infile: path to the STEP file to mesh
+        file_in: path to the STEP file to mesh
         max_size: (m) maximum allowable element size
         min_size: (m) minimum allowable element size
+        n_sectors: number of cyclic symmetry sectors (set to 1 for asymmetric models)
+        file_out: (optional) filename that gmsh should write to
 
     Returns:
         a tet4 (volumetric) mesh of the component
     """
 
-    infile = str(infile)
-    mshfile = infile.split(".")[0] + ".msh"
-    nodes: NDArray[float64]
-    connectivity: NDArray[uint32]
+    file_in = str(file_in)
 
     try:
         import gmsh
+    except ImportError:
+        raise RuntimeError(
+            f"Error - gmsh is not installed. Could not mesh file {file_in}"
+        ) from None
 
-        gmsh.initialize()
+    gmsh.initialize()
+    try:
         gmsh.option.setNumber("General.Terminal", 0)  # suppress output
         gmsh.option.setString("Geometry.OCCTargetUnit", "M")
-        gmsh.model.occ.importShapes(infile)
+        gmsh.model.occ.importShapes(file_in)
         gmsh.model.occ.synchronize()
         gmsh.option.setNumber("Mesh.CharacteristicLengthMin", min_size)
         gmsh.option.setNumber("Mesh.CharacteristicLengthMax", max_size)
+
         if n_sectors > 1:
             phi: float = 2 * np.pi / n_sectors
             c, s = np.cos(phi), np.sin(phi)
@@ -364,41 +364,28 @@ def mesh_step(
             gmsh.model.mesh.setPeriodic(2, low, high, affine)
 
         gmsh.model.mesh.generate(3)  # mesh 3d elements
-        gmsh.write(mshfile)
 
-        print(f"Wrote gmsh mesh to `{mshfile}")
+        if file_out is not None:
+            gmsh.write(str(file_out))
+            print(f"Wrote gmsh mesh to `{file_out}")
 
-        # Get all nodes: returns (tags, coords, parametricCoords)
         node_tags, coords, _ = gmsh.model.mesh.getNodes()
-
-        # coords is flat [x0,y0,z0,x1,y1,z1,...], reshape to (Nn, 3)
-        nodes = np.array(coords).reshape(-1, 3)
-
-        # Build compact renumbering: gmsh tags can be sparse/non-sequential
-        tag_to_compact = {tag: i for i, tag in enumerate(node_tags)}
-
-        # Get tet elements (type 4 = 4-node tetrahedra)
         elem_tags, elem_node_tags = gmsh.model.mesh.getElementsByType(4)
 
-        # elem_node_tags is flat [n0,n1,n2,n3, n0,n1,n2,n3, ...], reshape to (Ne, 4)
-        raw_connectivity = np.array(elem_node_tags).reshape(-1, 4)
-
-        # Renumber to compact 0-based indices
-        connectivity = np.array(
-            [[tag_to_compact[tag] for tag in elem] for elem in raw_connectivity],
-            dtype=np.uint32,
-        )
+    finally:
         gmsh.finalize()
 
-        mesh_out: Mesh = Mesh(nodes, connectivity)
-        print(f"Nodes: {mesh_out.num_nodes}, Elems: {mesh_out.num_elems}\n")
+    tag_to_row = np.zeros(int(node_tags.max()) + 1, dtype=uint32)
+    tag_to_row[node_tags] = np.arange(len(node_tags), dtype=uint32)
 
-        return mesh_out
+    mesh = Mesh(
+        np.array(coords).reshape(-1, 3), tag_to_row[elem_node_tags].reshape(-1, 4)
+    )
 
-    except ImportError:
-        raise RuntimeError(
-            f"Error - gmsh is not installed. Could not mesh file `{infile}`"
-        ) from None
+    if verbose:
+        print(f"Nodes: {mesh.num_nodes}, Elems: {mesh.num_elems}\n")
+
+    return mesh
 
 
 def find_periodic_faces(
