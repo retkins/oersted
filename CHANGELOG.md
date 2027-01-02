@@ -204,3 +204,6 @@ Clean up mesher:
 * Make printing to terminal and writing .msh files optional
 * Move node numbering and indexing to numpy slicing
 * Update `make_torus()` and `make_ring()` to match
+
+### [#47](https://github.com/retkins/oersted/pull/47)
+* Remove `src/archive`
