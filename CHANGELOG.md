@@ -197,3 +197,10 @@ Speed up Python testing in CI
 J, M, H, A, and B data
 * `Vec<Vec3>` still used for node coordinates, element centroids, and BH moments
 * Eliminated many data copies at the Python/Rust boundary
+
+### [#46](https://github.com/retkins/oersted/pull/46)
+Clean up mesher:
+* Update docstrings
+* Make printing to terminal and writing .msh files optional
+* Move node numbering and indexing to numpy slicing
+* Update `make_torus()` and `make_ring()` to match
