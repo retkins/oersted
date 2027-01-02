@@ -7,10 +7,9 @@ use crate::{
         SourceVectors::{self, CurrentDensity, Magnetization},
     },
     check_lengths, get_nthreads,
-    math::sort_by_indices,
     octree::kernels::MultipoleExpansion,
     par_chunks,
-    types::Vec3,
+    types::{Vec3, split3},
 };
 
 mod bbox;
@@ -79,8 +78,8 @@ impl Octree {
     pub fn new(
         nodes: &[Vec3],
         connectivity: &[[u32; 4]],
-        jdensity: Option<&[Vec3]>,
-        mvectors: Option<&[Vec3]>,
+        jdensity: Option<&[f64]>,
+        mvectors: Option<&[f64]>,
         settings: OctreeSettings,
     ) -> Result<Self, OerstedError> {
         let max_depth: u8 = 21;
@@ -91,8 +90,7 @@ impl Octree {
             ));
         }
 
-        let (codes, bbox, sources) =
-            sort_sources(nodes, connectivity, jdensity, mvectors, max_depth)?;
+        let (codes, bbox, sources) = sort_sources(nodes, connectivity, max_depth)?;
 
         let topology: Topology = build_topology(&codes, &bbox, max_depth, settings.max_leaf_size);
 
@@ -119,59 +117,37 @@ impl Octree {
     }
 
     // Update the stored current density source information in the tree
-    pub fn update_jdensity(&mut self, jdensity: &[Vec3], recompute_centers: bool) {
+    pub fn update_jdensity(&mut self, jdensity: &[f64], recompute_centers: bool) {
         self.update_source_vectors(CurrentDensity(jdensity), recompute_centers);
     }
 
     // Update the stored magnetiation source information in the tree
-    pub fn update_magnetization(&mut self, magnetization: &[Vec3], recompute_centers: bool) {
+    pub fn update_magnetization(&mut self, magnetization: &[f64], recompute_centers: bool) {
         self.update_source_vectors(Magnetization(magnetization), recompute_centers);
     }
 
+    // Update the source vectors in the tree, recomputing moments and moment centers
+    // as necessary
     fn update_source_vectors(&mut self, vectors: SourceVectors, recompute_centers: bool) {
-        let mut vectors_sorted: Vec<Vec3> = match vectors {
-            SourceVectors::CurrentDensity(v) => v.to_vec(),
-            SourceVectors::Magnetization(v) => v.to_vec(),
-        };
-        let mut scratch: Vec<Vec3> = vec![Vec3::default(); vectors_sorted.len()];
-        sort_by_indices(
-            &mut vectors_sorted,
-            &mut scratch,
-            &self.sources.sorted_to_unsorted,
-        );
+        self.sources.update_vectors(&vectors);
 
-        let existing: Option<TreeMoments> = match vectors {
-            SourceVectors::CurrentDensity(_) => self.j_moments.take(),
-            SourceVectors::Magnetization(_) => self.m_moments.take(),
+        let (sorted, moments) = match vectors {
+            CurrentDensity(_) => (&self.sources.jdensity, &mut self.j_moments),
+            Magnetization(_) => (&self.sources.mvectors, &mut self.m_moments),
         };
 
-        // If there are existing tree moments, use the user-supplied flag for
-        // deciding whether or not to recompute the expansion centers. Otherwise,
-        // there are no expansion centers and they must be recomputed.
-        let (mut tree_moments, recompute_centers) = match existing {
-            Some(moments) => (moments, recompute_centers),
-            None => (TreeMoments::new(self.topology.len()), true),
-        };
+        let recompute_centers: bool = recompute_centers || moments.is_none();
 
-        tree_moments.update(
-            &vectors_sorted,
-            &self.sources.elem_volumes,
-            &self.sources.elem_centroids,
-            &self.sources.elem_extents,
-            &self.topology,
-            recompute_centers,
-        );
-
-        match vectors {
-            SourceVectors::CurrentDensity(j) => {
-                self.j_moments = Some(tree_moments);
-                self.sources.update_jdensity(Some(j));
-            }
-            SourceVectors::Magnetization(m) => {
-                self.m_moments = Some(tree_moments);
-                self.sources.update_mvectors(Some(m));
-            }
-        }
+        moments
+            .get_or_insert_with(|| TreeMoments::new(self.topology.len()))
+            .update(
+                sorted.as_ref().unwrap(),
+                &self.sources.elem_volumes,
+                &self.sources.elem_centroids,
+                &self.sources.elem_extents,
+                &self.topology,
+                recompute_centers,
+            );
     }
 
     /// Compute requested fields at the target location and accumulate into `out`
@@ -209,6 +185,8 @@ impl Octree {
             ),
         };
 
+        let (vx, vy, vz) = split3(source_vectors);
+
         let (near, far) = traverse_tree(
             &self.topology,
             &self.sources,
@@ -243,9 +221,10 @@ impl Octree {
             fxb[..len].fill(0.0);
             fyb[..len].fill(0.0);
             fzb[..len].fill(0.0);
+
             near_kernel(
                 nodes,
-                &source_vectors[e],
+                &Vec3([vx[e], vy[e], vz[e]]),
                 (&xb[..len], &yb[..len], &zb[..len]),
                 (&mut fxb[..len], &mut fyb[..len], &mut fzb[..len]),
             );
@@ -410,11 +389,13 @@ mod tests {
         // println!("Mid: {:?}", mid);
         // println!("Far: {:?}", far);
 
-        let jdensity: Vec<Vec3> = vec![Vec3([1.0e7, 0.0, 0.0]); 8];
+        let mut jdensity: Vec<f64> = vec![1e7; 8];
+        let mut zeros = vec![0.0; 16];
+        jdensity.append(&mut zeros);
         tree.update_jdensity(&jdensity, true);
 
         // Each leaf should have moment = vol*J
-        let m_exp = jdensity[0][0] * tree.sources.elem_volumes[0];
+        let m_exp = jdensity[0] * tree.sources.elem_volumes[0];
         println!("Expected moment: {}", m_exp);
         for i in 1..=8 {
             // skip root

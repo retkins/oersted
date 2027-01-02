@@ -191,3 +191,9 @@ Speed up Python testing in CI
 * Add dev note on error handling
 * Add transient solver benchmark
 * Prevent examples from updating figures during Python tests
+
+### [#45](https://github.com/retkins/oersted/pull/45)
+* Flat arrays (3*N) or tuple of arrays (x,y,z) now used uniformly for 
+J, M, H, A, and B data
+* `Vec<Vec3>` still used for node coordinates, element centroids, and BH moments
+* Eliminated many data copies at the Python/Rust boundary

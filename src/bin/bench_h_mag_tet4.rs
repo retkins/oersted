@@ -40,7 +40,7 @@ fn main() {
     }
 
     // Zero the Mvectors for now (hopefully this doesn't impact branch prediction...)
-    let mvectors = vec![Vec3::default(); n_elem];
+    let mvectors = vec![0.0; 3 * n_elem];
     let mut out = (vec![0.0; n_elem], vec![0.0; n_elem], vec![0.0; n_elem]);
 
     let start = std::time::Instant::now();

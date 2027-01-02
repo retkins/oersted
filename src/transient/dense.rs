@@ -9,7 +9,7 @@ use faer::{
     linalg::solvers::{PartialPivLu, Solve},
     mat::Mat,
 };
-use ndarray::{Array1, Array3};
+use ndarray::{Array1, Array3, ArrayView3};
 
 use crate::{
     MU0, OerstedError,
@@ -19,7 +19,7 @@ use crate::{
     transient::common::{
         TransientOptions, TransientSolver, Triplets, assemble_g, assemble_r, find_pin_nodes,
     },
-    types::{Vec3, split3_mut, vec3_to_3vec},
+    types::{split3_mut, vec3_to_3vec},
 };
 
 struct KktJacobiPreconditioner<'a> {
@@ -47,8 +47,8 @@ pub fn solve(
     (rho_values, rho_indices): (&[f64], &[usize]),
     nt: usize,
     tmax: f64,
-    a_ext: &Array3<f64>,
-    b_ext: &Array3<f64>,
+    a_ext: &ArrayView3<f64>,
+    b_ext: &ArrayView3<f64>,
     options: TransientOptions,
 ) -> Result<(Array1<f64>, Array3<f64>, Array3<f64>, Array3<f64>), OerstedError> {
     if options.cyclic.is_some() {
@@ -131,7 +131,7 @@ pub fn solve(
 
     // TODO: refactor such that storing a separate vector here is unecessary (new
     // memory layout)
-    let mut j_step: Vec<Vec3> = vec![Vec3::default(); n_elem];
+    let mut j_step: Vec<f64> = vec![0.0; 3 * n_elem];
 
     // Initial conditions at time = 0.0
     for e in 0..n_elem {
@@ -201,7 +201,7 @@ pub fn solve(
             for e in 0..n_elem {
                 let j_kp1 = x[c * n_elem + e];
                 j[[t, e, c]] = j_kp1;
-                j_step[e][c] = j_kp1;
+                j_step[c * n_elem + e] = j_kp1;
                 j_prev[(e, c)] = j_kp1;
             }
         }
@@ -263,7 +263,7 @@ fn assemble_m(mesh: &Mesh) -> (Mat<f64>, f64) {
         a_field(
             &elem_nodes,
             &[[0u32, 1u32, 2u32, 3u32]],
-            SourceVectors::CurrentDensity(&[Vec3([1.0, 0.0, 0.0])]),
+            SourceVectors::CurrentDensity(&[1.0, 0.0, 0.0]),
             (&tx, &ty, &tz),
             (&mut ax, &mut ay, &mut az),
             IntegrationMethod::Element,

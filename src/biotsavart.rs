@@ -10,7 +10,7 @@ use crate::{
         a_current_point, a_current_tet4, a_mag_point, a_mag_tet4, h_current_point, h_current_tet4,
         h_mag_point, h_mag_tet4,
     },
-    types::Vec3,
+    types::{Vec3, index3},
 };
 use std::{f64::consts::PI, thread};
 
@@ -21,8 +21,8 @@ pub enum IntegrationMethod {
 }
 
 pub enum SourceVectors<'a> {
-    CurrentDensity(&'a [Vec3]),
-    Magnetization(&'a [Vec3]),
+    CurrentDensity(&'a [f64]),
+    Magnetization(&'a [f64]),
 }
 
 #[derive(Clone, Copy)]
@@ -112,7 +112,12 @@ pub fn calculate_fields(
                     ];
 
                     // Compute the effect of an individual element on all targets
-                    kernel(&elem_nodes, &vectors[i], (xc, yc, zc), (fxc, fyc, fzc));
+                    kernel(
+                        &elem_nodes,
+                        &index3(vectors, i),
+                        (xc, yc, zc),
+                        (fxc, fyc, fzc),
+                    );
                 }
             });
         }

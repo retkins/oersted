@@ -3,7 +3,7 @@
 from .solver import DEFAULT_SETTINGS
 from ._validation import check_shape
 from .mesh import Mesh
-from numpy import float64
+from numpy import float64, ascontiguousarray
 from numpy.typing import NDArray
 from ._oersted import transient_solve as _transient_solve
 from dataclasses import dataclass
@@ -73,8 +73,8 @@ def transient_solve(
         )
 
     (time, j, a, b) = _transient_solve(
-        mesh.nodes,
-        mesh.connectivity,
+        ascontiguousarray(mesh.nodes),
+        ascontiguousarray(mesh.connectivity),
         rho_values,
         rho_indices,
         nt,

@@ -52,10 +52,9 @@ pub fn select_near_kernel(
     source: Source,
     method: IntegrationMethod,
 ) -> Kernel {
-    // TODO: make this not require a vec internally
     let src_vectors = match source {
-        Source::CurrentDensity => SourceVectors::CurrentDensity(&[Vec3::default()]),
-        Source::Magnetization => SourceVectors::Magnetization(&[Vec3::default()]),
+        Source::CurrentDensity => SourceVectors::CurrentDensity(&[0.0]),
+        Source::Magnetization => SourceVectors::Magnetization(&[0.0]),
     };
     select_kernel(field, &src_vectors, method)
 }

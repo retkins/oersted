@@ -39,7 +39,7 @@
 
 use crate::{
     octree::{INVALID_NODE, Topology},
-    types::{Mat3, Vec3},
+    types::{Mat3, Vec3, split3},
 };
 
 // Aggregated moments at each level of the octree
@@ -60,15 +60,17 @@ pub struct TreeMoments {
 #[inline]
 fn leaf_weight_and_center(
     source_range: (u32, u32),
-    source_vectors: &[Vec3],
+    source_vectors: &[f64],
     source_volumes: &[f64],
     source_centroids: &[Vec3],
 ) -> (f64, Vec3) {
     let mut w: f64 = 0.0;
     let mut cw: Vec3 = Vec3::default();
 
+    let (vx, vy, vz) = split3(source_vectors);
+
     for e in source_range.0 as usize..source_range.1 as usize {
-        let w_e: f64 = source_vectors[e].mag() * source_volumes[e];
+        let w_e: f64 = Vec3([vx[e], vy[e], vz[e]]).mag() * source_volumes[e];
         let r: Vec3 = source_centroids[e];
         cw += r * w_e;
         w += w_e;
@@ -83,7 +85,7 @@ fn leaf_weight_and_center(
 fn leaf_moments(
     node_centroid: &Vec3,      // Geometry center of the leaf node
     source_range: (u32, u32),  // Indices into sorted sources
-    source_vectors: &[Vec3],   // J or M at each element (sorted)
+    source_vectors: &[f64],    // J or M at each element (sorted)
     source_volumes: &[f64],    // Volume of each element (sorted)
     source_centroids: &[Vec3], // Centroid location of each element (sorted)
 ) -> (Vec3, Mat3) {
@@ -93,8 +95,11 @@ fn leaf_moments(
     let mut p: Vec3 = Vec3::default();
     let mut dm: Mat3 = Mat3::default();
 
+    let (vx, vy, vz) = split3(source_vectors);
+
     for e in source_range.0 as usize..source_range.1 as usize {
-        let sv: Vec3 = source_vectors[e] * source_volumes[e];
+        let v = Vec3([vx[e], vy[e], vz[e]]);
+        let sv: Vec3 = v * source_volumes[e];
 
         // Monopole contribution is a simple sum
         p += sv;
@@ -133,8 +138,8 @@ impl TreeMoments {
     ///    require knowledge of the expansion centers
     pub fn update(
         &mut self,
-        source_vectors: &[Vec3], // jdensity or magnetization
-        source_volumes: &[f64],  // of the individual source elements
+        source_vectors: &[f64], // jdensity or magnetization
+        source_volumes: &[f64], // of the individual source elements
         source_centroids: &[Vec3],
         source_extents: &[f64],
         topology: &Topology,

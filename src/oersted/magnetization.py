@@ -45,12 +45,11 @@ def demag_solve(
 
     check_shape(h_external, "h_external", 2, mesh.centroids.shape)
 
-    return magnetization_solve(
+    m, h = magnetization_solve(
         ascontiguousarray(mesh.nodes),
         ascontiguousarray(mesh.connectivity),
-        ascontiguousarray(mesh.centroids),
         material.chi(1.0),
-        ascontiguousarray(h_external),
+        ascontiguousarray(h_external.T),
         element_integration,
         settings.n_threads,
         settings.atol,
@@ -63,3 +62,5 @@ def demag_solve(
         settings.batch_size,
         settings.verbose,
     )
+
+    return (ascontiguousarray(m.T), ascontiguousarray(h.T))

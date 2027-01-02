@@ -349,6 +349,16 @@ pub fn split3_mut(out: &mut [f64]) -> (&mut [f64], &mut [f64], &mut [f64]) {
     (out_x, out_y, out_z)
 }
 
+/// Index a split contiguous buffer
+///
+/// # Panics
+/// This function will panic on out of bounds access. Responsibility of properly
+/// bounding loops that index the buffers is the caller's.
+pub fn index3(v: &[f64], i: usize) -> Vec3 {
+    let n = v.len() / 3;
+    Vec3([v[i], v[n + i], v[2 * n + i]])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -16,10 +16,10 @@ use crate::{
     coil::CoilSet,
     magnetization,
     math::gradient,
-    mesh,
+    mesh::{self, Mesh},
     octree::{self, MultipoleOrder, OctreeSettings},
     transient::{self, CyclicOptions, TransientOptions, TransientSolver},
-    types::{Vec3, to_u32x4s, to_vec3s, to_vec3s_mut},
+    types::{Vec3, split3, split3_mut, to_u32x4s, to_vec3s, to_vec3s_mut},
 };
 
 type BoundPyArray2f64<'py> = Bound<'py, PyArray2<f64>>;
@@ -52,15 +52,16 @@ fn pyarray_to_3cols<T: Element + Copy>(arr: PyReadonlyArray2<T>) -> (Vec<T>, Vec
     (x, y, z)
 }
 
-// Copy a row-major (N,3) Python array to a vector of Vec3 for octree operations in Rust
-fn pyarray_to_vec3(arr: PyReadonlyArray2<f64>) -> Vec<Vec3> {
-    let n = arr.shape()[0];
-    let mut out: Vec<Vec3> = Vec::with_capacity(n);
-
-    for row in arr.as_array().rows() {
-        out.push(Vec3([row[0], row[1], row[2]]));
+// Borrow a row-major (3,N) Python array as three slices without copying
+fn cols3<'a>(arr: &'a PyReadonlyArray2<f64>) -> PyResult<(&'a [f64], &'a [f64], &'a [f64])> {
+    if arr.shape()[0] != 3 || !arr.is_c_contiguous() {
+        return Err(PyValueError::new_err(format!(
+            "expected a C-contiguous (3,N) array, got: shape {:?}",
+            arr.shape()
+        )));
     }
-    out
+
+    Ok(split3(arr.as_slice()?))
 }
 
 // Transpose 3 column vectors into a row-major (N,3) PyArray2
@@ -74,20 +75,6 @@ fn cols_to_pyarray(py: Python, cols: (Vec<f64>, Vec<f64>, Vec<f64>)) -> Bound<Py
         out.push(x[i]);
         out.push(y[i]);
         out.push(z[i]);
-    }
-
-    // Reshape is guaranteed to succeed because the memory was allocated as n*3 above
-    PyArray1::from_vec(py, out).reshape([n, 3]).unwrap()
-}
-
-// Transpose 3 column vectors into a row-major (N,3) PyArray2
-fn vec3s_to_pyarray(py: Python, cols: Vec<Vec3>) -> Bound<PyArray2<f64>> {
-    let n = cols.len();
-    let mut out: Vec<f64> = Vec::with_capacity(n * 3);
-    for i in 0..n {
-        out.push(cols[i][0]);
-        out.push(cols[i][1]);
-        out.push(cols[i][2]);
     }
 
     // Reshape is guaranteed to succeed because the memory was allocated as n*3 above
@@ -116,20 +103,23 @@ fn calculate_fields<'py>(
     max_leaf_size: u32,
     batch_size: u32,
 ) -> PyResult<BoundPyArray2f64<'py>> {
-    let _src_nodes: &[Vec3] = to_vec3s(src_nodes.as_slice()?);
-    let _src_connectivity: &[[u32; 4]] = to_u32x4s(src_connectivity.as_slice()?);
+    let nodes: &[Vec3] = to_vec3s(src_nodes.as_slice()?);
+    let connectivity: &[[u32; 4]] = to_u32x4s(src_connectivity.as_slice()?);
     let source: octree::Source;
     let _src_vectors = if src_vector_type == 0 {
         source = octree::Source::CurrentDensity;
-        SourceVectors::CurrentDensity(to_vec3s(src_vectors.as_slice()?))
+        cols3(&src_vectors)?; // Check shape
+        SourceVectors::CurrentDensity(src_vectors.as_slice()?)
     } else {
         source = octree::Source::Magnetization;
-        SourceVectors::Magnetization(to_vec3s(src_vectors.as_slice()?))
+        cols3(&src_vectors)?; // Check shape
+        SourceVectors::Magnetization(src_vectors.as_slice()?)
     };
-    let (x, y, z) = pyarray_to_3cols(targets);
+    let (x, y, z) = cols3(&targets)?;
 
-    let n_targets: usize = x.len();
-    let (mut fx, mut fy, mut fz) = col_buffer(n_targets);
+    let out = PyArray2::<f64>::zeros(py, [3, x.len()], false);
+    let mut out_rw = out.readwrite();
+    let (fx, fy, fz) = split3_mut(out_rw.as_slice_mut()?);
 
     let fields = if requested_field == 0 {
         RequestedField::AField
@@ -144,14 +134,14 @@ fn calculate_fields<'py>(
     };
 
     if use_octree {
-        let jdensity: Option<&[Vec3]> = if src_vector_type == 0 {
-            Some(to_vec3s(src_vectors.as_slice()?))
+        let jdensity: Option<&[f64]> = if src_vector_type == 0 {
+            Some(src_vectors.as_slice()?)
         } else {
             None
         };
 
-        let mvectors: Option<&[Vec3]> = if src_vector_type == 1 {
-            Some(to_vec3s(src_vectors.as_slice()?))
+        let mvectors: Option<&[f64]> = if src_vector_type == 1 {
+            Some(src_vectors.as_slice()?)
         } else {
             None
         };
@@ -167,31 +157,31 @@ fn calculate_fields<'py>(
         };
 
         let octree: octree::Octree =
-            octree::Octree::new(_src_nodes, _src_connectivity, jdensity, mvectors, settings)?;
+            octree::Octree::new(nodes, connectivity, jdensity, mvectors, settings)?;
 
-        octree.compute_fields((&x, &y, &z), (&mut fx, &mut fy, &mut fz), fields, source);
+        octree.compute_fields((&x, &y, &z), (fx, fy, fz), fields, source);
     } else {
         biotsavart::calculate_fields(
-            _src_nodes,
-            _src_connectivity,
+            nodes,
+            connectivity,
             _src_vectors,
             fields,
             (&x, &y, &z),
-            (&mut fx, &mut fy, &mut fz),
+            (fx, fy, fz),
             method,
             n_threads_requested,
         );
     }
 
-    Ok(cols_to_pyarray(py, (fx, fy, fz)))
+    drop(out_rw);
+    Ok(out)
 }
 
 #[pyfunction]
 fn magnetization_solve<'py>(
     py: Python<'py>,
-    nodes: PyReadonlyArray2<f64>,
-    connectivity: PyReadonlyArray2<u32>,
-    centroids: PyReadonlyArray2<f64>,
+    src_nodes: PyReadonlyArray2<f64>,
+    src_connectivity: PyReadonlyArray2<u32>,
     chi: f64,
     h_ext: PyReadonlyArray2<f64>,
     element_integration: bool,
@@ -206,12 +196,11 @@ fn magnetization_solve<'py>(
     batch_size: u32,
     verbose: bool,
 ) -> PyResult<(Bound<'py, PyArray2<f64>>, Bound<'py, PyArray2<f64>>)> {
-    let n_centroids = connectivity.shape()[0];
+    let n_el = src_connectivity.shape()[0];
 
-    let _nodes: &[Vec3] = to_vec3s(nodes.as_slice()?);
-    let _connectivity: &[[u32; 4]] = to_u32x4s(connectivity.as_slice()?);
-    let (h_extx, h_exty, h_extz) = pyarray_to_3cols(h_ext);
-    let (cx, cy, cz) = pyarray_to_3cols(centroids);
+    let nodes: &[Vec3] = to_vec3s(src_nodes.as_slice()?);
+    let connectivity: &[[u32; 4]] = to_u32x4s(src_connectivity.as_slice()?);
+    let mesh = Mesh::new(nodes, connectivity)?;
 
     let method = if element_integration {
         IntegrationMethod::Element
@@ -232,17 +221,19 @@ fn magnetization_solve<'py>(
         None
     };
 
-    let mut m_out: Vec<Vec3> = vec![Vec3::default(); n_centroids];
-    let (mut hx, mut hy, mut hz) = col_buffer(n_centroids);
+    cols3(&h_ext)?; // check shape
+
+    let h_out = PyArray2::<f64>::zeros(py, [3, n_el], false);
+    let mut h_out_rw = h_out.readwrite();
+    let m_out = PyArray2::<f64>::zeros(py, [3, n_el], false);
+    let mut m_out_rw = m_out.readwrite();
 
     magnetization::magnetization_solve(
-        _nodes,
-        _connectivity,
-        (&cx, &cy, &cz),
+        &mesh,
         chi,
-        (&h_extx, &h_exty, &h_extz),
-        &mut m_out,
-        (&mut hx, &mut hy, &mut hz),
+        h_ext.as_slice()?,
+        m_out_rw.as_slice_mut()?,
+        h_out_rw.as_slice_mut()?,
         method,
         n_threads_requested,
         atol,
@@ -252,10 +243,7 @@ fn magnetization_solve<'py>(
         verbose,
     )?;
 
-    Ok((
-        vec3s_to_pyarray(py, m_out),
-        cols_to_pyarray(py, (hx, hy, hz)),
-    ))
+    Ok((m_out, h_out))
 }
 
 // ---
@@ -365,9 +353,9 @@ fn mesh_kelvin_force_density<'py>(
     h_field_nodes: PyReadonlyArray2<f64>,
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
     let n_elements = connectivity.shape()[0];
-    let _nodes = pyarray_to_vec3(nodes);
+    let _nodes = to_vec3s(nodes.as_slice()?);
     let _elements = to_u32x4s(connectivity.as_slice()?);
-    let m_field = pyarray_to_vec3(m_field_centroids);
+    let m_field = to_vec3s(m_field_centroids.as_slice()?);
     let jinvt = gradient::jmatrices(&_nodes, _elements);
 
     let (hx, hy, hz) = pyarray_to_3cols(h_field_nodes);
@@ -479,8 +467,8 @@ fn transient_solve<'py>(
         to_u32x4s(connectivity.as_slice()?),
     )?;
 
-    let a = a_ext.as_array().to_owned();
-    let b = b_ext.as_array().to_owned();
+    let a = a_ext.as_array();
+    let b = b_ext.as_array();
 
     let solver = match solver_name {
         "dense-direct" => TransientSolver::DenseDirect,
